@@ -35,6 +35,8 @@ namespace GymManagement.API.Controllers
         private readonly IBodyMetricsService _bodyMetricsService;
         private readonly WebRootImageStorage _imageStorage;
         private readonly WorkoutPlanScheduleResolver _scheduleResolver;
+        private readonly IMemberCycleProgressService _cycleProgress;
+        private readonly IMemberWorkoutCheckpointService _checkpoints;
         private readonly IConfiguration _configuration;
 
         public MeController(
@@ -45,6 +47,8 @@ namespace GymManagement.API.Controllers
             IBodyMetricsService bodyMetricsService,
             WebRootImageStorage imageStorage,
             WorkoutPlanScheduleResolver scheduleResolver,
+            IMemberCycleProgressService cycleProgress,
+            IMemberWorkoutCheckpointService checkpoints,
             IConfiguration configuration)
         {
             _db = db;
@@ -53,6 +57,8 @@ namespace GymManagement.API.Controllers
             _mobileAvailability = mobileAvailability;
             _bodyMetricsService = bodyMetricsService;
             _imageStorage = imageStorage;
+            _cycleProgress = cycleProgress;
+            _checkpoints = checkpoints;
             _scheduleResolver = scheduleResolver;
             _configuration = configuration;
         }
@@ -431,7 +437,10 @@ namespace GymManagement.API.Controllers
 
         /// <summary>Body metric history (latest first).</summary>
         [HttpGet("body-metrics")]
-        public async Task<ActionResult<IReadOnlyList<MeBodyMetricLogDto>>> GetBodyMetrics([FromQuery] int take = 60)
+        public async Task<ActionResult<IReadOnlyList<MeBodyMetricLogDto>>> GetBodyMetrics(
+            [FromQuery] int take = 60,
+            [FromQuery] DateTime? from = null,
+            [FromQuery] DateTime? to = null)
         {
             var userId = ResolveUserIdFromClaims();
             if (userId == null) return Unauthorized();
@@ -439,14 +448,55 @@ namespace GymManagement.API.Controllers
             if (take <= 0) take = 60;
             if (take > 365) take = 365;
 
-            var rows = await _db.BodyMetricsLogs.AsNoTracking()
-                .Where(b => b.UserId == userId.Value && !b.IsDeleted)
+            var query = _db.BodyMetricsLogs.AsNoTracking()
+                .Where(b => b.UserId == userId.Value && !b.IsDeleted);
+            if (from.HasValue)
+                query = query.Where(b => b.MeasurementDate >= from.Value.Date);
+            if (to.HasValue)
+            {
+                var end = to.Value.Date.AddDays(1);
+                query = query.Where(b => b.MeasurementDate < end);
+            }
+
+            var rows = await query
                 .OrderByDescending(b => b.MeasurementDate)
+                .ThenByDescending(b => b.CreatedDate)
+                .ThenByDescending(b => b.Id)
                 .Take(take)
                 .ToListAsync();
 
             var result = rows.Select(MapMetricLog).ToList();
             return Ok(result);
+        }
+
+        [HttpGet("body-metrics/page")]
+        public async Task<ActionResult<MeBodyMetricLogPageDto>> GetBodyMetricsPage(
+            [FromQuery] DateTime? from = null,
+            [FromQuery] DateTime? to = null,
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 20)
+        {
+            var userId = ResolveUserIdFromClaims();
+            if (userId == null) return Unauthorized();
+
+            var result = await _bodyMetricsService.GetBodyMetricsLogsPageAsync(userId.Value, from, to, page, pageSize);
+            var ids = result.Items.Select(i => i.Id).ToList();
+            var rows = await _db.BodyMetricsLogs.AsNoTracking()
+                .Where(b => ids.Contains(b.Id) && b.UserId == userId.Value && !b.IsDeleted)
+                .ToListAsync();
+            var mapped = result.Items
+                .Select(item => rows.FirstOrDefault(r => r.Id == item.Id))
+                .Where(row => row != null)
+                .Select(row => MapMetricLog(row!))
+                .ToList();
+
+            return Ok(new MeBodyMetricLogPageDto
+            {
+                Items = mapped,
+                TotalCount = result.TotalCount,
+                Page = result.Page,
+                PageSize = result.PageSize,
+            });
         }
 
         /// <summary>Log a body metric checkpoint for the authenticated member.</summary>
@@ -457,18 +507,46 @@ namespace GymManagement.API.Controllers
             if (userId == null) return Unauthorized();
             if (dto == null)
                 return BadRequest(new { message = "Request body is required." });
-            if (dto.WeightKg <= 0)
-                return BadRequest(new { message = "Weight must be greater than zero." });
 
-            var measurementDate = dto.MeasurementDate?.Date ?? DateTime.UtcNow.Date;
+            var measurementDate = dto.MeasurementDate ?? DateTime.UtcNow;
             var created = await _bodyMetricsService.CreateBodyMetricsLogAsync(new CreateBodyMetricsLogDto
             {
                 UserId = userId.Value,
                 MeasurementDate = measurementDate,
                 WeightKg = dto.WeightKg,
                 BodyFatPct = dto.BodyFatPct,
+                MuscleMassKg = dto.MuscleMassKg,
+                SkeletalMuscleMassKg = dto.SkeletalMuscleMassKg,
+                FatFreeMassKg = dto.FatFreeMassKg,
+                VisceralFatValue = dto.VisceralFatValue,
+                VisceralFatUnit = dto.VisceralFatUnit,
+                HeightCm = dto.HeightCm,
+                NeckCm = dto.NeckCm,
+                ShouldersCm = dto.ShouldersCm,
+                ChestCm = dto.ChestCm,
+                WaistCm = dto.WaistCm,
+                HipsCm = dto.HipsCm,
+                BicepsCm = dto.BicepsCm,
+                LeftBicepsCm = dto.LeftBicepsCm,
+                RightBicepsCm = dto.RightBicepsCm,
+                ForearmsCm = dto.ForearmsCm,
+                LeftForearmCm = dto.LeftForearmCm,
+                RightForearmCm = dto.RightForearmCm,
+                ThighsCm = dto.ThighsCm,
+                LeftThighCm = dto.LeftThighCm,
+                RightThighCm = dto.RightThighCm,
+                CalvesCm = dto.CalvesCm,
+                LeftCalfCm = dto.LeftCalfCm,
+                RightCalfCm = dto.RightCalfCm,
                 Notes = dto.Notes?.Trim(),
-            }).ConfigureAwait(false);
+                MeasurementNotes = dto.MeasurementNotes?.Trim(),
+                MeasurementSource = dto.MeasurementSource,
+                DeviceName = dto.DeviceName,
+                ClientRequestId = dto.ClientRequestId,
+                SourceRecordId = dto.SourceRecordId,
+                OriginalUnit = dto.OriginalUnit,
+                MeasurementType = dto.MeasurementType,
+            }, userId.Value).ConfigureAwait(false);
 
             var row = await _db.BodyMetricsLogs.AsNoTracking()
                 .FirstOrDefaultAsync(b => b.Id == created.Id && b.UserId == userId.Value)
@@ -477,6 +555,47 @@ namespace GymManagement.API.Controllers
                 return StatusCode(StatusCodes.Status500InternalServerError, new { message = "Could not load saved metric." });
 
             return Ok(MapMetricLog(row));
+        }
+
+        [HttpPut("body-metrics/{id:int}")]
+        public async Task<ActionResult<MeBodyMetricLogDto>> UpdateBodyMetric(int id, [FromBody] UpdateMeBodyMetricDto? dto)
+        {
+            var userId = ResolveUserIdFromClaims();
+            if (userId == null) return Unauthorized();
+            if (dto == null)
+                return BadRequest(new { message = "Request body is required." });
+
+            var existing = await _db.BodyMetricsLogs.AsNoTracking()
+                .FirstOrDefaultAsync(b => b.Id == id && !b.IsDeleted);
+            if (existing == null || existing.UserId != userId.Value)
+                return Forbid();
+
+            var updated = await _bodyMetricsService.UpdateBodyMetricsLogAsync(id, dto, userId.Value.ToString());
+            if (updated == null)
+                return NotFound();
+
+            var row = await _db.BodyMetricsLogs.AsNoTracking()
+                .FirstOrDefaultAsync(b => b.Id == id && b.UserId == userId.Value && !b.IsDeleted);
+            if (row == null)
+                return NotFound();
+            return Ok(MapMetricLog(row));
+        }
+
+        [HttpDelete("body-metrics/{id:int}")]
+        public async Task<IActionResult> DeleteBodyMetric(int id)
+        {
+            var userId = ResolveUserIdFromClaims();
+            if (userId == null) return Unauthorized();
+
+            var existing = await _db.BodyMetricsLogs.AsNoTracking()
+                .FirstOrDefaultAsync(b => b.Id == id && !b.IsDeleted);
+            if (existing == null || existing.UserId != userId.Value)
+                return Forbid();
+
+            var deleted = await _bodyMetricsService.DeleteBodyMetricsLogAsync(id, userId.Value.ToString());
+            if (!deleted)
+                return NotFound();
+            return NoContent();
         }
 
         /// <summary>Notifications for this user (latest first).</summary>
@@ -878,9 +997,12 @@ namespace GymManagement.API.Controllers
             if (plan == null) return NotFound();
 
             var offset = utcOffsetMinutes ?? 0;
-            var (resolved, effectiveWarmups, effectiveStretches) = await _scheduleResolver
+            var schedule = await _scheduleResolver
                 .ResolveForUserAsync(planId, userId.Value, DateTime.UtcNow, offset)
                 .ConfigureAwait(false);
+            var resolved = schedule.Resolved;
+            var effectiveWarmups = schedule.Warmups;
+            var effectiveStretches = schedule.Stretches;
 
             var localDow = LocalDayOfWeekFromUtcOffset(utcOffsetMinutes);
             var hasAnyScheduleForPlan = await _db.UserSchedules.AsNoTracking().AnyAsync(s =>
@@ -902,7 +1024,11 @@ namespace GymManagement.API.Controllers
                 : null;
 
             List<WorkoutPlanExercise> lineEntities;
-            if (resolved.Exercises.Count > 0)
+            if (resolved.CurrentProgramDay < 1)
+            {
+                lineEntities = new List<WorkoutPlanExercise>();
+            }
+            else if (resolved.Exercises.Count > 0)
             {
                 lineEntities = await _db.WorkoutPlanExercises.AsNoTracking()
                     .Where(e => resolved.Exercises.Select(x => x.Id).Contains(e.Id))
@@ -1095,6 +1221,49 @@ namespace GymManagement.API.Controllers
                 SessionId = session.Id,
                 SetsLogged = sets.Count
             });
+        }
+
+        /// <summary>This member's recorded progress compared across workout cycles, including admin restarts.</summary>
+        [HttpGet("workout-cycle-progress")]
+        public async Task<ActionResult<MemberCycleProgressReportDto>> GetWorkoutCycleProgress(
+            [FromQuery] int utcOffsetMinutes = 0,
+            CancellationToken cancellationToken = default)
+        {
+            var userId = ResolveUserIdFromClaims();
+            if (userId == null) return Unauthorized();
+            return Ok(await _cycleProgress.GetForUserAsync(userId.Value, utcOffsetMinutes, userId, false, cancellationToken));
+        }
+
+        [HttpPost("workout-checkpoints/{id:int}/complete")]
+        public async Task<ActionResult<MemberWorkoutCheckpointDto>> CompleteWorkoutCheckpoint(
+            int id,
+            [FromBody] CompleteMemberCheckpointDto dto,
+            CancellationToken cancellationToken = default)
+        {
+            var userId = ResolveUserIdFromClaims();
+            if (userId == null) return Unauthorized();
+            try
+            {
+                return Ok(await _checkpoints.CompleteAsync(userId.Value, id, dto ?? new CompleteMemberCheckpointDto(), cancellationToken));
+            }
+            catch (NotFoundException ex) { return NotFound(new { message = ex.Message }); }
+            catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
+        }
+
+        [HttpPost("workout-checkpoints/{id:int}/skip")]
+        public async Task<ActionResult<MemberWorkoutCheckpointDto>> SkipWorkoutCheckpoint(
+            int id,
+            [FromBody] SkipMemberCheckpointDto dto,
+            CancellationToken cancellationToken = default)
+        {
+            var userId = ResolveUserIdFromClaims();
+            if (userId == null) return Unauthorized();
+            try
+            {
+                return Ok(await _checkpoints.SkipAsync(userId.Value, id, dto ?? new SkipMemberCheckpointDto(), cancellationToken));
+            }
+            catch (NotFoundException ex) { return NotFound(new { message = ex.Message }); }
+            catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
         }
 
         /// <summary>Completed workout sessions for this member (latest first).</summary>
@@ -1427,15 +1596,17 @@ namespace GymManagement.API.Controllers
             var row = await _db.BodyMetricsLogs.AsNoTracking()
                 .Where(b => b.UserId == userId && !b.IsDeleted)
                 .OrderByDescending(b => b.MeasurementDate)
+                .ThenByDescending(b => b.CreatedDate)
+                .ThenByDescending(b => b.Id)
                 .FirstOrDefaultAsync();
 
             if (row == null) return null;
 
             decimal? bmi = null;
-            if (row.WeightKg > 0 && row.HeightCm is > 0)
+            if (row.WeightKg is > 0 && row.HeightCm is > 0)
             {
                 var meters = row.HeightCm.Value / 100m;
-                bmi = Math.Round(row.WeightKg / (meters * meters), 1);
+                bmi = Math.Round(row.WeightKg.Value / (meters * meters), 1);
             }
 
             return new MeBodyMetricSummaryDto
@@ -1538,10 +1709,10 @@ namespace GymManagement.API.Controllers
         private static MeBodyMetricLogDto MapMetricLog(BodyMetricsLog row)
         {
             decimal? bmi = null;
-            if (row.WeightKg > 0 && row.HeightCm is > 0)
+            if (row.WeightKg is > 0 && row.HeightCm is > 0)
             {
                 var meters = row.HeightCm.Value / 100m;
-                bmi = Math.Round(row.WeightKg / (meters * meters), 1);
+                bmi = Math.Round(row.WeightKg.Value / (meters * meters), 1);
             }
 
             return new MeBodyMetricLogDto
@@ -1553,7 +1724,35 @@ namespace GymManagement.API.Controllers
                 BodyFatPercent = row.BodyFatPct,
                 MuscleMass = row.MuscleMassKg,
                 Bmi = bmi,
-                Notes = row.Notes
+                Notes = row.Notes,
+                SkeletalMuscleMassKg = row.SkeletalMuscleMassKg,
+                FatFreeMassKg = row.FatFreeMassKg,
+                VisceralFatValue = row.VisceralFatValue,
+                VisceralFatUnit = row.VisceralFatUnit,
+                NeckCm = row.NeckCm,
+                ShouldersCm = row.ShouldersCm,
+                ChestCm = row.ChestCm,
+                WaistCm = row.WaistCm,
+                HipsCm = row.HipsCm,
+                BicepsCm = row.BicepsCm,
+                LeftBicepsCm = row.LeftBicepsCm,
+                RightBicepsCm = row.RightBicepsCm,
+                ForearmsCm = row.ForearmsCm,
+                LeftForearmCm = row.LeftForearmCm,
+                RightForearmCm = row.RightForearmCm,
+                ThighsCm = row.ThighsCm,
+                LeftThighCm = row.LeftThighCm,
+                RightThighCm = row.RightThighCm,
+                CalvesCm = row.CalvesCm,
+                LeftCalfCm = row.LeftCalfCm,
+                RightCalfCm = row.RightCalfCm,
+                MeasurementSource = row.MeasurementSource,
+                DeviceName = row.DeviceName,
+                MeasurementNotes = row.MeasurementNotes,
+                SourceRecordId = row.SourceRecordId,
+                OriginalUnit = row.OriginalUnit,
+                MeasurementType = row.MeasurementType,
+                ImportedAt = row.ImportedAt,
             };
         }
 

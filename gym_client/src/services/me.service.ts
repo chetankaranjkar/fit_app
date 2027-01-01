@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { api } from '../lib/api'
+import type { MemberCycleProgressReport } from '../types/memberCycleProgress'
 
 export type MeProfile = {
   userId: number
@@ -13,6 +14,9 @@ export type MeProfile = {
   profilePictureUrl?: string | null
   registrationDate: string
   preferredGymTime?: string | null
+  targetWeightKg?: number | null
+  assignedGoalType?: string | null
+  heightCm?: number | null
 }
 
 export type MeMembership = {
@@ -48,6 +52,34 @@ export type MeBodyMetric = {
 export type MeBodyMetricLog = MeBodyMetric & {
   id: number
   notes?: string | null
+  skeletalMuscleMassKg?: number | null
+  fatFreeMassKg?: number | null
+  visceralFatValue?: number | null
+  visceralFatUnit?: string | null
+  neckCm?: number | null
+  shouldersCm?: number | null
+  chestCm?: number | null
+  waistCm?: number | null
+  hipsCm?: number | null
+  bicepsCm?: number | null
+  leftBicepsCm?: number | null
+  rightBicepsCm?: number | null
+  forearmsCm?: number | null
+  leftForearmCm?: number | null
+  rightForearmCm?: number | null
+  thighsCm?: number | null
+  leftThighCm?: number | null
+  rightThighCm?: number | null
+  calvesCm?: number | null
+  leftCalfCm?: number | null
+  rightCalfCm?: number | null
+  measurementSource?: string | null
+  deviceName?: string | null
+  measurementNotes?: string | null
+  sourceRecordId?: string | null
+  originalUnit?: string | null
+  measurementType?: string | null
+  importedAt?: string | null
 }
 
 export type MeUpcomingSchedule = {
@@ -180,14 +212,24 @@ export const meService = {
     api
       .put<MeNotificationPreferences>('/me/notification-preferences', payload)
       .then((r) => r.data),
-  getBodyMetrics: (take = 60) =>
-    api.get<MeBodyMetricLog[]>('/me/body-metrics', { params: { take } }).then((r) => r.data),
+  getBodyMetrics: (take = 60, params?: { from?: string; to?: string }) =>
+    api.get<MeBodyMetricLog[]>('/me/body-metrics', { params: { take, ...params } }).then((r) => r.data),
   createBodyMetric: (payload: {
-    weightKg: number
+    weightKg?: number
     bodyFatPct?: number
     notes?: string
     measurementDate?: string
+    [key: string]: unknown
   }) => api.post<MeBodyMetricLog>('/me/body-metrics', payload).then((r) => r.data),
+  updateBodyMetric: (id: number, payload: Record<string, unknown>) =>
+    api.put<MeBodyMetricLog>(`/me/body-metrics/${id}`, payload).then((r) => r.data),
+  deleteBodyMetric: (id: number) => api.delete(`/me/body-metrics/${id}`),
+  getWorkoutCycleProgress: (utcOffsetMinutes: number) =>
+    api.get<MemberCycleProgressReport>('/me/workout-cycle-progress', { params: { utcOffsetMinutes } }),
+  completeWorkoutCheckpoint: (id: number, payload: { bodyMetricsLogId?: number; photoSetKey?: string; notes?: string }) =>
+    api.post(`/me/workout-checkpoints/${id}/complete`, payload).then((r) => r.data),
+  skipWorkoutCheckpoint: (id: number, payload: { reason?: string }) =>
+    api.post(`/me/workout-checkpoints/${id}/skip`, payload).then((r) => r.data),
   getWorkoutPlans: () => api.get<MeWorkoutPlanSummary[]>('/me/workout-plans'),
   getWorkoutProgram: () => api.get<MeWorkoutProgram>('/me/workout-program'),
   /** Returns null when the member has no active diet plan (204/404), not an error. */

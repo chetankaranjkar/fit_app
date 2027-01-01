@@ -1,5 +1,10 @@
 import { api } from '../lib/api'
 import type {
+  MemberWorkoutCycleStatus,
+  RestartMemberWorkoutRequest,
+  RestartMemberWorkoutResult,
+} from '../types/memberWorkoutRestart'
+import type {
   AssignWorkoutPlanDto,
   CreateUserScheduleDto,
   UserScheduleDto,
@@ -12,4 +17,14 @@ export const userSchedulesService = {
   assignWorkoutPlan: (data: AssignWorkoutPlanDto) =>
     api.post<UserScheduleDto>('/UserSchedules/assign-workout-plan', data),
   delete: (id: number) => api.delete(`/UserSchedules/${id}`),
+  getMemberWorkoutCycle: (userId: number, planId: number, utcOffsetMinutes: number) =>
+    api.get<MemberWorkoutCycleStatus>(
+      `/UserSchedules/users/${userId}/plans/${planId}/cycle`,
+      { params: { utcOffsetMinutes } },
+    ),
+  restartMemberWorkout: (userId: number, planId: number, body: RestartMemberWorkoutRequest) =>
+    api.post<RestartMemberWorkoutResult>(
+      `/UserSchedules/users/${userId}/plans/${planId}/restart`,
+      body,
+    ),
 }

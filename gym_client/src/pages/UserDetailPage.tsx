@@ -38,10 +38,16 @@ import {
 import { userDietPlansService } from '../services/userDietPlans.service'
 import { memberHasDietAssignment, primaryDietAssignment } from '../lib/userDietPlanUtils'
 import { MemberWorkoutHistoryTab } from '../components/users/MemberWorkoutHistoryTab'
+import { TransformationWorkspace } from '../components/metrics/TransformationWorkspace'
+import { TrainerAssessmentForm } from '../components/metrics/TrainerAssessmentForm'
+import { TransformationReportActions } from '../components/metrics/TransformationReportActions'
+import { fromStaffLog } from '../lib/transformationAnalytics'
 import { UserOnboardingChecklist } from '../components/users/UserOnboardingChecklist'
+import { ReturningMemberGuide } from '../components/users/ReturningMemberGuide'
 import { MemberOnboardingBillingActions } from '../components/users/MemberOnboardingBillingActions'
 import { buildMemberOnboardingSteps, getNextOnboardingStep } from '../lib/memberOnboarding'
-import { canAccessPaymentsNav, canAccessTrainingNav } from '../features/auth/navPermissions'
+import { canAccessPaymentsNav, canAccessTrainingNav, canRestartMemberWorkout } from '../features/auth/navPermissions'
+import { RestartMemberWorkoutDialog } from '../components/training/RestartMemberWorkoutDialog'
 import { DietAssignmentsSection } from '../components/users/DietAssignmentsSection'
 import { AssignedPlanDetailsModal, type AssignedPlanSelection } from '../components/users/AssignedPlanDetailsModal'
 import { MemberReportExports } from '../components/users/MemberReportExports'
@@ -64,6 +70,8 @@ import {
   type TrainingScheduleConflict,
 } from '../lib/memberTrainingSchedule'
 import { ProfilePhotoEditor } from '../components/users/ProfilePhotoEditor'
+import { BodyMeasurementForm } from '../components/metrics/BodyMeasurementForm'
+import { describeWeightChange } from '../lib/bodyMetricProgress'
 import { formatInr } from '../lib/formatInr'
 import { displayAadhaar, validateAadhaarNumber } from '../lib/aadhaar'
 import {
@@ -387,24 +395,6 @@ export function UserDetailPage() {
     activityLevel: '',
     notes: '',
   })
-  const [metricsForm, setMetricsForm] = useState<CreateBodyMetricsDto>({
-    userId: 0,
-    weightKg: 0,
-    measurementDate: new Date().toISOString().slice(0, 10),
-    bodyFatPct: undefined,
-    muscleMassKg: undefined,
-    chestCm: undefined,
-    waistCm: undefined,
-    hipsCm: undefined,
-    bicepsCm: undefined,
-    thighsCm: undefined,
-    neckCm: undefined,
-    shouldersCm: undefined,
-    forearmsCm: undefined,
-    calvesCm: undefined,
-    heightCm: undefined,
-    notes: '',
-  })
   const [metricsError, setMetricsError] = useState<string | null>(null)
   const [editingMetricsId, setEditingMetricsId] = useState<number | null>(null)
   const [assignWorkoutOpen, setAssignWorkoutOpen] = useState(false)
@@ -418,12 +408,7 @@ export function UserDetailPage() {
     startTime: '06:00:00',
     endTime: '07:00:00',
   })
-  const metricsFormBmi = useMemo(
-    () => calculateBmi(metricsForm.weightKg, metricsForm.heightCm),
-    [metricsForm.weightKg, metricsForm.heightCm],
-  )
-
-  const { data: user, isLoading: userLoading, error: userError } = useQuery({
+  const { data: user, isLoading: userLoading, error: userError, refetch: refetchUser } = useQuery({
     queryKey: ['user', id],
     queryFn: () => usersService.getById(id).then((r) => r.data),
     enabled: userIdReady,
@@ -471,7 +456,7 @@ export function UserDetailPage() {
     staleTime: 30_000,
   })
 
-  const { data: metricsList = [] } = useQuery({
+  const { data: metricsList = [], isLoading: metricsListLoading, error: metricsListError, refetch: refetchMetricsList } = useQuery({
     queryKey: ['bodyMetricsList', id],
     queryFn: async () => {
       const { data } = await bodyMetricsService.getByUserId(id!)
@@ -481,7 +466,7 @@ export function UserDetailPage() {
     staleTime: 30_000,
   })
 
-  const { data: logs = [] } = useQuery({
+  const { data: logs = [], isLoading: logsLoading, error: logsError, refetch: refetchLogs } = useQuery({
     queryKey: ['bodyMetricsLogs', id],
     queryFn: async () => {
       const { data } = await bodyMetricsService.getLogsByUser(id!)
@@ -651,24 +636,6 @@ export function UserDetailPage() {
       queryClient.invalidateQueries({ queryKey: ['bodyMetricsLogs', id] })
       queryClient.invalidateQueries({ queryKey: ['userProfileSummary', id] })
       setAddMetricsOpen(false)
-      setMetricsForm((f) => ({
-        ...f,
-        weightKg: 0,
-        measurementDate: new Date().toISOString().slice(0, 10),
-        bodyFatPct: undefined,
-        muscleMassKg: undefined,
-        chestCm: undefined,
-        waistCm: undefined,
-        hipsCm: undefined,
-        bicepsCm: undefined,
-        thighsCm: undefined,
-        neckCm: undefined,
-        shouldersCm: undefined,
-        forearmsCm: undefined,
-        calvesCm: undefined,
-        heightCm: undefined,
-        notes: '',
-      }))
       setMetricsError(null)
       setEditingMetricsId(null)
     },
@@ -989,24 +956,6 @@ export function UserDetailPage() {
 
   const handleOpenAddMetrics = () => {
     setEditingMetricsId(null)
-    setMetricsForm({
-      userId: id,
-      weightKg: 0,
-      measurementDate: new Date().toISOString().slice(0, 10),
-      bodyFatPct: undefined,
-      muscleMassKg: undefined,
-      chestCm: undefined,
-      waistCm: undefined,
-      hipsCm: undefined,
-      bicepsCm: undefined,
-      thighsCm: undefined,
-      neckCm: undefined,
-      shouldersCm: undefined,
-      forearmsCm: undefined,
-      calvesCm: undefined,
-      heightCm: undefined,
-      notes: '',
-    })
     setAddMetricsOpen(true)
     setMetricsError(null)
   }
@@ -1090,45 +1039,9 @@ export function UserDetailPage() {
     }
   }
 
-  const handleSubmitMetrics = (e: React.FormEvent) => {
-    e.preventDefault()
-    const payload = {
-      ...metricsForm,
-      userId: id,
-      measurementDate: metricsForm.measurementDate || new Date().toISOString().slice(0, 10),
-    }
-    if (editingMetricsId != null) {
-      updateMetricsMutation.mutate({
-        metricId: editingMetricsId,
-        dto: payload as UpdateBodyMetricsDto,
-      })
-      return
-    }
-    addMetricsMutation.mutate(payload as CreateBodyMetricsDto)
-  }
-
   const handleOpenEditMetrics = (metric: BodyMetricsDto) => {
     setEditingMetricsId(metric.id)
     setMetricsError(null)
-    setMetricsForm({
-      userId: metric.userId,
-      measurementDate: metric.measurementDate?.slice(0, 10) || new Date().toISOString().slice(0, 10),
-      weightKg: metric.weightKg,
-      bodyFatPct: metric.bodyFatPct ?? undefined,
-      muscleMassKg: metric.muscleMassKg ?? undefined,
-      chestCm: metric.chestCm ?? undefined,
-      waistCm: metric.waistCm ?? undefined,
-      hipsCm: metric.hipsCm ?? undefined,
-      bicepsCm: metric.bicepsCm ?? undefined,
-      thighsCm: metric.thighsCm ?? undefined,
-      neckCm: metric.neckCm ?? undefined,
-      shouldersCm: metric.shouldersCm ?? undefined,
-      forearmsCm: metric.forearmsCm ?? undefined,
-      calvesCm: metric.calvesCm ?? undefined,
-      heightCm: metric.heightCm ?? undefined,
-      notes: metric.notes ?? '',
-      progressPictureUrl: metric.progressPictureUrl ?? undefined,
-    })
     setAddMetricsOpen(true)
   }
 
@@ -1461,12 +1374,13 @@ export function UserDetailPage() {
 
   const chartData = logs
     .slice()
+    .filter((log) => log.weightKg != null && log.weightKg > 0)
     .sort(
       (a, b) => new Date(a.measurementDate).getTime() - new Date(b.measurementDate).getTime()
     )
     .map((log) => ({
       date: formatDate(log.measurementDate),
-      weight: log.weightKg,
+      weight: log.weightKg as number,
       bodyFat: log.bodyFatPct ?? undefined,
       muscle: log.muscleMassKg ?? undefined,
     }))
@@ -1507,6 +1421,12 @@ export function UserDetailPage() {
           heroStatsLoading={heroStatsLoading}
           onEditProfile={handleOpenEditProfile}
           onSwitchToEdit={() => navigate(`/dashboard/users/${id}`)}
+          scope={scope}
+          assignBranchOpen={assignBranchOpen}
+          setAssignBranchOpen={setAssignBranchOpen}
+          assignBranchId={assignBranchId}
+          setAssignBranchId={setAssignBranchId}
+          assignHomeMutation={assignHomeMutation}
           membershipSummary={
             <dl className="grid grid-cols-2 gap-3 border-t border-white/10 pt-4 lg:grid-cols-4">
               {[
@@ -1544,6 +1464,29 @@ export function UserDetailPage() {
         ) : (
           <div className="glass-card h-28 animate-pulse rounded-2xl border border-white/[0.06] bg-white/[0.03]" />
         )}
+
+        {user && Number.isFinite(id) && id > 0 ? (
+          <ReturningMemberGuide
+            userId={id}
+            memberName={userDisplayName}
+            isAdmin={canRestartMemberWorkout()}
+            canAssign={!viewMode && canAccessTrainingNav() && canAssignTrainingServices}
+            coachName={
+              user.assignedTrainerName ??
+              (user.assignedTrainerId ? `Trainer #${user.assignedTrainerId}` : null)
+            }
+            planId={activeWorkoutSchedules[0]?.workoutPlanId ?? null}
+            planName={
+              [...new Set(activeWorkoutSchedules.map((schedule) => schedule.workoutPlanName).filter(Boolean))].join(', ') ||
+              null
+            }
+            attendanceLogs={attendanceLogs}
+            attendanceLoading={attendanceFetching}
+            profileSummary={profileSummary}
+            profileSummaryLoading={!loadSecondary || (!profileSummary && profileSummaryFetching)}
+            onAssignDifferent={handleOpenAssignWorkout}
+          />
+        ) : null}
 
         {/* TAB BAR */}
         <div data-member-tabs className="flex min-w-0 gap-2 overflow-x-auto pb-2" aria-label="Member sections">
@@ -1596,15 +1539,47 @@ export function UserDetailPage() {
           />
         )}
         {activeTab === 'Body Metrics' && (
-          <BodyMetricsTab
-            currentMetrics={currentMetrics}
-            metricsList={metricsList}
-            onAddMetrics={handleOpenAddMetrics}
-            onEditMetrics={handleOpenEditMetrics}
-            onDeleteMetrics={handleDeleteMetrics}
-          />
+          <div className="space-y-4">
+            {Number.isFinite(id) && id > 0 ? (
+              <TransformationWorkspace
+                userId={id}
+                role={dashboardRole === 'trainer' ? 'trainer' : 'admin'}
+                logs={metricsList.map(fromStaffLog)}
+                loading={metricsListLoading}
+                error={metricsListError}
+                onRetry={() => void refetchMetricsList()}
+              />
+            ) : null}
+            {Number.isFinite(id) && id > 0 ? (
+              <>
+                <TrainerAssessmentForm userId={id} canWrite={dashboardRole === 'trainer' || dashboardRole === 'admin'} />
+                <TransformationReportActions userId={id} />
+              </>
+            ) : null}
+            <BodyMetricsTab
+              currentMetrics={currentMetrics}
+              metricsList={metricsList}
+              onAddMetrics={handleOpenAddMetrics}
+              onEditMetrics={handleOpenEditMetrics}
+              onDeleteMetrics={handleDeleteMetrics}
+            />
+          </div>
         )}
-        {activeTab === 'Graph' && <GraphTab chartData={chartData} logs={logs} />}
+        {activeTab === 'Graph' && (
+          <div className="space-y-4">
+            {Number.isFinite(id) && id > 0 ? (
+              <TransformationWorkspace
+                userId={id}
+                role={dashboardRole === 'trainer' ? 'trainer' : 'admin'}
+                logs={(logs.length ? logs : metricsList).map(fromStaffLog)}
+                loading={logsLoading}
+                error={logsError}
+                onRetry={() => void refetchLogs()}
+              />
+            ) : null}
+            <GraphTab chartData={chartData} logs={logs} />
+          </div>
+        )}
         {activeTab === 'Membership & Payments' && Number.isFinite(id) && id > 0 && user && (
           <div className="space-y-8" data-testid="member-billing-history">
             <section aria-labelledby="member-membership-history-heading" className="space-y-4">
@@ -1658,6 +1633,7 @@ export function UserDetailPage() {
             totalVisits={heroStats.totalVisits}
             currentMetrics={currentMetrics}
             previousMetrics={metricsList.length > 1 ? metricsList[1] : null}
+            goalType={details[0]?.goalType}
           />
         )}
       </DashboardPageContent>
@@ -2142,213 +2118,23 @@ export function UserDetailPage() {
         size="wide"
         scrollable
       >
-        <form onSubmit={handleSubmitMetrics} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Input
-            label="Measurement date"
-            type="date"
-            value={metricsForm.measurementDate ?? ''}
-            onChange={(e) =>
-              setMetricsForm((f) => ({ ...f, measurementDate: e.target.value }))
-            }
-          />
-          <Input
-            label="Weight (kg)"
-            type="number"
-            step="0.1"
-            min="0"
-            value={metricsForm.weightKg || ''}
-            onChange={(e) =>
-              setMetricsForm((f) => ({ ...f, weightKg: parseFloat(e.target.value) || 0 }))
-            }
-            required
-          />
-          <Input
-            label="Body fat %"
-            type="number"
-            step="0.1"
-            min="0"
-            value={metricsForm.bodyFatPct ?? ''}
-            onChange={(e) =>
-              setMetricsForm((f) => ({
-                ...f,
-                bodyFatPct: e.target.value ? parseFloat(e.target.value) : undefined,
-              }))
-            }
-          />
-          <Input
-            label="Muscle mass (kg)"
-            type="number"
-            step="0.1"
-            min="0"
-            value={metricsForm.muscleMassKg ?? ''}
-            onChange={(e) =>
-              setMetricsForm((f) => ({
-                ...f,
-                muscleMassKg: e.target.value ? parseFloat(e.target.value) : undefined,
-              }))
-            }
-          />
-          <Input
-            label="Height (cm)"
-            type="number"
-            step="0.1"
-            min="0"
-            value={metricsForm.heightCm ?? ''}
-            onChange={(e) =>
-              setMetricsForm((f) => ({
-                ...f,
-                heightCm: e.target.value ? parseFloat(e.target.value) : undefined,
-              }))
-            }
-          />
-          <Input
-            label="Computed BMI"
-            value={metricsFormBmi != null ? metricsFormBmi.toFixed(2) : '—'}
-            disabled
-          />
-          <Input
-            label="Chest (cm)"
-            type="number"
-            step="0.1"
-            min="0"
-            value={metricsForm.chestCm ?? ''}
-            onChange={(e) =>
-              setMetricsForm((f) => ({
-                ...f,
-                chestCm: e.target.value ? parseFloat(e.target.value) : undefined,
-              }))
-            }
-          />
-          <Input
-            label="Waist (cm)"
-            type="number"
-            step="0.1"
-            min="0"
-            value={metricsForm.waistCm ?? ''}
-            onChange={(e) =>
-              setMetricsForm((f) => ({
-                ...f,
-                waistCm: e.target.value ? parseFloat(e.target.value) : undefined,
-              }))
-            }
-          />
-          <Input
-            label="Hips (cm)"
-            type="number"
-            step="0.1"
-            min="0"
-            value={metricsForm.hipsCm ?? ''}
-            onChange={(e) =>
-              setMetricsForm((f) => ({
-                ...f,
-                hipsCm: e.target.value ? parseFloat(e.target.value) : undefined,
-              }))
-            }
-          />
-          <Input
-            label="Biceps (cm)"
-            type="number"
-            step="0.1"
-            min="0"
-            value={metricsForm.bicepsCm ?? ''}
-            onChange={(e) =>
-              setMetricsForm((f) => ({
-                ...f,
-                bicepsCm: e.target.value ? parseFloat(e.target.value) : undefined,
-              }))
-            }
-          />
-          <Input
-            label="Thighs (cm)"
-            type="number"
-            step="0.1"
-            min="0"
-            value={metricsForm.thighsCm ?? ''}
-            onChange={(e) =>
-              setMetricsForm((f) => ({
-                ...f,
-                thighsCm: e.target.value ? parseFloat(e.target.value) : undefined,
-              }))
-            }
-          />
-          <Input
-            label="Neck (cm)"
-            type="number"
-            step="0.1"
-            min="0"
-            value={metricsForm.neckCm ?? ''}
-            onChange={(e) =>
-              setMetricsForm((f) => ({
-                ...f,
-                neckCm: e.target.value ? parseFloat(e.target.value) : undefined,
-              }))
-            }
-          />
-          <Input
-            label="Shoulders (cm)"
-            type="number"
-            step="0.1"
-            min="0"
-            value={metricsForm.shouldersCm ?? ''}
-            onChange={(e) =>
-              setMetricsForm((f) => ({
-                ...f,
-                shouldersCm: e.target.value ? parseFloat(e.target.value) : undefined,
-              }))
-            }
-          />
-          <Input
-            label="Forearms (cm)"
-            type="number"
-            step="0.1"
-            min="0"
-            value={metricsForm.forearmsCm ?? ''}
-            onChange={(e) =>
-              setMetricsForm((f) => ({
-                ...f,
-                forearmsCm: e.target.value ? parseFloat(e.target.value) : undefined,
-              }))
-            }
-          />
-          <Input
-            label="Calves (cm)"
-            type="number"
-            step="0.1"
-            min="0"
-            value={metricsForm.calvesCm ?? ''}
-            onChange={(e) =>
-              setMetricsForm((f) => ({
-                ...f,
-                calvesCm: e.target.value ? parseFloat(e.target.value) : undefined,
-              }))
-            }
-          />
-          <div className="sm:col-span-2">
-            <Input
-              label="Notes"
-              value={metricsForm.notes ?? ''}
-              onChange={(e) =>
-                setMetricsForm((f) => ({ ...f, notes: e.target.value || undefined }))
-              }
-            />
-          </div>
-              {metricsError && (
-                <p className="sm:col-span-2 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
-                  {metricsError}
-                </p>
-              )}
-          <div className="flex justify-end gap-2 sm:col-span-2">
-            <Button type="button" variant="secondary" onClick={() => setAddMetricsOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              isLoading={addMetricsMutation.isPending || updateMetricsMutation.isPending}
-            >
-              {editingMetricsId != null ? 'Update' : 'Save'}
-            </Button>
-          </div>
-        </form>
+        <BodyMeasurementForm
+          key={editingMetricsId ?? 'new'}
+          mode={editingMetricsId != null ? 'edit' : 'create'}
+          initial={editingMetricsId != null ? metricsList.find((metric) => metric.id === editingMetricsId) : null}
+          defaultSource="TrainerAssessment"
+          submitting={addMetricsMutation.isPending || updateMetricsMutation.isPending}
+          error={metricsError}
+          onCancel={() => {
+            setAddMetricsOpen(false)
+            setEditingMetricsId(null)
+          }}
+          onCreate={(payload) => addMetricsMutation.mutate({ ...payload, userId: id })}
+          onUpdate={(payload) => {
+            if (editingMetricsId == null) return
+            updateMetricsMutation.mutate({ metricId: editingMetricsId, dto: payload })
+          }}
+        />
       </Modal>
 
       <Modal
@@ -2501,6 +2287,12 @@ function ProfileHero({
   onEditProfile,
   onSwitchToEdit,
   membershipSummary,
+  scope,
+  assignBranchOpen,
+  setAssignBranchOpen,
+  assignBranchId,
+  setAssignBranchId,
+  assignHomeMutation,
 }: {
   user: User
   displayName: string
@@ -2511,6 +2303,17 @@ function ProfileHero({
   onEditProfile: () => void
   onSwitchToEdit: () => void
   membershipSummary: ReactNode
+  scope: ReturnType<typeof useBranchScope>
+  assignBranchOpen: boolean
+  setAssignBranchOpen: (open: boolean) => void
+  assignBranchId: number | undefined
+  setAssignBranchId: (id: number | undefined) => void
+  assignHomeMutation: {
+    isError: boolean
+    error: unknown
+    isPending: boolean
+    mutate: (branchId: number) => void
+  }
 }) {
   const [imgError, setImgError] = useState(false)
   const showImage = user.profilePictureUrl && !imgError
@@ -2844,7 +2647,10 @@ function DetailsTab({
   const activeWorkoutSchedules = userSchedules.filter((s) => s.isActive)
   const activeWorkoutPlanIds = new Set(activeWorkoutSchedules.map((s) => s.workoutPlanId))
   const [planDetails, setPlanDetails] = useState<AssignedPlanSelection | null>(null)
+  const [restartTarget, setRestartTarget] = useState<{ planId: number; planName: string } | null>(null)
+  const canRestart = canRestartMemberWorkout()
   const hasWorkoutAssignment = activeWorkoutSchedules.length > 0
+  const restartPlanIds = new Set<number>()
 
   const { data: healthSummary, isLoading: healthSummaryLoading } = useQuery({
     queryKey: ['health-profile-summary', user.id],
@@ -3092,7 +2898,11 @@ function DetailsTab({
             </div>
           ) : (
             <div className="space-y-4">
-              {userSchedules.map((schedule) => (
+              {userSchedules.map((schedule) => {
+                const offerRestart =
+                  canRestart && schedule.isActive && !restartPlanIds.has(schedule.workoutPlanId)
+                if (offerRestart) restartPlanIds.add(schedule.workoutPlanId)
+                return (
                 <div
                   key={schedule.id}
                   className="rounded-2xl border border-blue-500/20 bg-blue-500/[0.06] p-5"
@@ -3132,19 +2942,39 @@ function DetailsTab({
                         </span>
                       </div>
                     </div>
-                    {!viewMode && (
-                      <Button
-                        variant="soft"
-                        size="sm"
-                        className="!bg-rose-500/10 !text-rose-300 hover:!bg-rose-500/20"
-                        onClick={() => onDeleteSchedule(schedule)}
-                      >
-                        Remove
-                      </Button>
+                    {(offerRestart || !viewMode) && (
+                      <div className="flex flex-wrap gap-2">
+                        {offerRestart && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              setRestartTarget({
+                                planId: schedule.workoutPlanId,
+                                planName: schedule.workoutPlanName || `Plan #${schedule.workoutPlanId}`,
+                              })
+                            }
+                          >
+                            Restart from Week 1
+                          </Button>
+                        )}
+                        {!viewMode && (
+                          <Button
+                            variant="soft"
+                            size="sm"
+                            className="!bg-rose-500/10 !text-rose-300 hover:!bg-rose-500/20"
+                            onClick={() => onDeleteSchedule(schedule)}
+                          >
+                            Remove
+                          </Button>
+                        )}
+                      </div>
                     )}
                   </div>
                 </div>
-              ))}
+                )
+              })}
             </div>
           )}
           <div className="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-3">
@@ -3170,6 +3000,15 @@ function DetailsTab({
         </div>
       </section>
       <AssignedPlanDetailsModal selection={planDetails} onClose={() => setPlanDetails(null)} />
+      {restartTarget ? (
+        <RestartMemberWorkoutDialog
+          open
+          userId={user.id}
+          planId={restartTarget.planId}
+          planName={restartTarget.planName}
+          onClose={() => setRestartTarget(null)}
+        />
+      ) : null}
     </div>
   )
 }
@@ -3909,7 +3748,7 @@ function MetricsCheckpointCard({
         </div>
         <DashboardMetricsGrid cols={6} className="mt-3">
           <MiniStat label="Height" value={metric.heightCm != null ? `${metric.heightCm}` : '—'} unit="cm" />
-          <MiniStat label="Weight" value={`${metric.weightKg}`} unit="kg" />
+          <MiniStat label="Weight" value={metric.weightKg != null ? `${metric.weightKg}` : '—'} unit="kg" />
           <MiniStat label="BMI" value={bmi != null ? bmi.toFixed(1) : '—'} />
           <MiniStat label="BMR" value="—" unit="kcal" />
           <MiniStat label="Body fat" value={metric.bodyFatPct != null ? `${metric.bodyFatPct}` : '—'} unit="%" />
@@ -3957,7 +3796,9 @@ function BodyMetricsTab({
   const currentBmi = calculateBmi(currentMetrics?.weightKg, currentMetrics?.heightCm)
 
   const weightDelta =
-    currentMetrics && prev ? currentMetrics.weightKg - prev.weightKg : null
+    currentMetrics?.weightKg != null && prev?.weightKg != null
+      ? currentMetrics.weightKg - prev.weightKg
+      : null
   const fatDelta =
     currentMetrics?.bodyFatPct != null && prev?.bodyFatPct != null
       ? currentMetrics.bodyFatPct - prev.bodyFatPct
@@ -4006,7 +3847,7 @@ function BodyMetricsTab({
                       current={currentMetrics.weightKg}
                       previous={prev.weightKg}
                       unit="kg"
-                      goodDirection="down"
+                      goodDirection="neutral"
                     />
                     <CompareItem
                       label="Body fat change"
@@ -4029,11 +3870,12 @@ function BodyMetricsTab({
               <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                 <BigMetric
                   label="Weight"
-                  value={currentMetrics.weightKg.toString()}
+                  value={currentMetrics.weightKg != null ? currentMetrics.weightKg.toString() : '—'}
                   unit="kg"
                   gradient="from-rose-400 to-pink-500"
                   delta={weightDelta}
                   deltaUnit="kg"
+                  deltaGood="neutral"
                 />
                 <BigMetric
                   label="Body fat"
@@ -4076,11 +3918,26 @@ function BodyMetricsTab({
                   <MeasureTile label="Waist" value={currentMetrics.waistCm} unit="cm" />
                   <MeasureTile label="Hips" value={currentMetrics.hipsCm} unit="cm" />
                   <MeasureTile label="Biceps" value={currentMetrics.bicepsCm} unit="cm" />
+                  <MeasureTile label="Left biceps" value={currentMetrics.leftBicepsCm} unit="cm" />
+                  <MeasureTile label="Right biceps" value={currentMetrics.rightBicepsCm} unit="cm" />
                   <MeasureTile label="Thighs" value={currentMetrics.thighsCm} unit="cm" />
+                  <MeasureTile label="Left thigh" value={currentMetrics.leftThighCm} unit="cm" />
+                  <MeasureTile label="Right thigh" value={currentMetrics.rightThighCm} unit="cm" />
                   <MeasureTile label="Neck" value={currentMetrics.neckCm} unit="cm" />
                   <MeasureTile label="Shoulders" value={currentMetrics.shouldersCm} unit="cm" />
                   <MeasureTile label="Forearms" value={currentMetrics.forearmsCm} unit="cm" />
+                  <MeasureTile label="Left forearm" value={currentMetrics.leftForearmCm} unit="cm" />
+                  <MeasureTile label="Right forearm" value={currentMetrics.rightForearmCm} unit="cm" />
                   <MeasureTile label="Calves" value={currentMetrics.calvesCm} unit="cm" />
+                  <MeasureTile label="Left calf" value={currentMetrics.leftCalfCm} unit="cm" />
+                  <MeasureTile label="Right calf" value={currentMetrics.rightCalfCm} unit="cm" />
+                  <MeasureTile label="Skeletal muscle" value={currentMetrics.skeletalMuscleMassKg} unit="kg" />
+                  <MeasureTile label="Fat-free mass" value={currentMetrics.fatFreeMassKg} unit="kg" />
+                  <MeasureTile
+                    label="Visceral fat"
+                    value={currentMetrics.visceralFatValue}
+                    unit={currentMetrics.visceralFatUnit ?? ''}
+                  />
                   <MeasureTile label="Height" value={currentMetrics.heightCm} unit="cm" />
                 </DashboardMetricsGrid>
               </div>
@@ -4118,7 +3975,8 @@ function BodyMetricsTab({
               <tbody>
                 {metricsList.map((m, i) => {
                   const prevM = metricsList[i + 1]
-                  const wDelta = prevM ? m.weightKg - prevM.weightKg : null
+                  const wDelta =
+                    prevM && m.weightKg != null && prevM.weightKg != null ? m.weightKg - prevM.weightKg : null
                   return (
                     <tr key={m.id} className="border-b border-white/5 transition-colors hover:bg-white/[0.03]">
                       <td className="whitespace-nowrap px-6 py-3 text-slate-100">
@@ -4134,10 +3992,10 @@ function BodyMetricsTab({
                       </td>
                       <td className="whitespace-nowrap px-6 py-3 text-slate-300">
                         <span className="inline-flex items-center gap-1.5">
-                          <strong className="text-white">{m.weightKg}</strong>
+                          <strong className="text-white">{m.weightKg != null ? m.weightKg : '—'}</strong>
                           <span className="text-xs text-slate-500">kg</span>
                           {wDelta != null && wDelta !== 0 && (
-                            <DeltaChip value={wDelta} unit="kg" />
+                            <DeltaChip value={wDelta} unit="kg" good="neutral" />
                           )}
                         </span>
                       </td>
@@ -4202,8 +4060,8 @@ function BigMetric({
   gradient: string
   delta: number | null
   deltaUnit: string
-  /** direction of change that is "good" (green) */
-  deltaGood?: 'up' | 'down'
+  /** direction of change that is "good" (green). Weight uses neutral. */
+  deltaGood?: 'up' | 'down' | 'neutral'
 }) {
   return (
     <div className="group relative overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03] p-5 transition hover:border-white/20">
@@ -4235,14 +4093,17 @@ function DeltaChip({
 }: {
   value: number
   unit: string
-  good?: 'up' | 'down'
+  good?: 'up' | 'down' | 'neutral'
   big?: boolean
 }) {
   const isUp = value > 0
   const isGood = (good === 'up' && isUp) || (good === 'down' && !isUp)
-  const toneClass = isGood
-    ? 'bg-emerald-500/15 text-emerald-200 ring-emerald-400/30'
-    : 'bg-rose-500/15 text-rose-200 ring-rose-400/30'
+  const toneClass =
+    good === 'neutral'
+      ? 'bg-white/10 text-slate-200 ring-white/15'
+      : isGood
+        ? 'bg-emerald-500/15 text-emerald-200 ring-emerald-400/30'
+        : 'bg-rose-500/15 text-rose-200 ring-rose-400/30'
   const size = big ? 'px-2.5 py-1 text-xs' : 'px-1.5 py-0.5 text-[10px]'
   return (
     <span
@@ -4274,7 +4135,7 @@ function CompareItem({
   current: number | null | undefined
   previous: number | null | undefined
   unit: string
-  goodDirection: 'up' | 'down'
+  goodDirection: 'up' | 'down' | 'neutral'
 }) {
   const valid = current != null && previous != null
   const delta = valid ? current - previous : null
@@ -4366,7 +4227,7 @@ function GraphTab({
             label="Total change"
             value={`${stats.delta > 0 ? '+' : ''}${stats.delta.toFixed(1)} kg`}
             sub={`${logs.length} logs`}
-            highlight={stats.delta !== 0 ? (stats.delta < 0 ? 'emerald' : 'rose') : undefined}
+            highlight={undefined}
           />
           <GraphKpi label="Min / Max" value={`${stats.min} / ${stats.max} kg`} sub="Range" />
         </div>
@@ -4522,6 +4383,7 @@ function InActionTab({
   totalVisits,
   currentMetrics,
   previousMetrics,
+  goalType,
 }: {
   attendanceLogs: AttendanceLogDto[]
   streak: number
@@ -4529,6 +4391,7 @@ function InActionTab({
   totalVisits: number
   currentMetrics: BodyMetricsDto | null | undefined
   previousMetrics: BodyMetricsDto | null
+  goalType?: string | null
 }) {
   const sorted = [...attendanceLogs].sort(
     (a, b) => new Date(b.checkInTime).getTime() - new Date(a.checkInTime).getTime()
@@ -4551,8 +4414,7 @@ function InActionTab({
   const avgDuration =
     durations.length > 0 ? Math.round(durations.reduce((s, d) => s + d, 0) / durations.length) : null
 
-  const weightInsight =
-    currentMetrics && previousMetrics ? currentMetrics.weightKg - previousMetrics.weightKg : null
+  const weightInsight = describeWeightChange(goalType, previousMetrics?.weightKg, currentMetrics?.weightKg)
 
   if (sorted.length === 0) {
     return (
@@ -4575,13 +4437,9 @@ function InActionTab({
       <section className="rounded-2xl border border-white/10 bg-[rgba(17,17,39,0.55)] p-4">
         <p className="text-[11px] font-semibold uppercase tracking-widest text-slate-400">In Action Insight</p>
         <p className="mt-1 text-sm text-slate-200">
-          {weightInsight == null
-            ? 'Log one more body metric reading to unlock progress insight here.'
-            : weightInsight < 0
-              ? `Great momentum: weight is down by ${Math.abs(weightInsight).toFixed(1)} kg since the previous reading.`
-              : weightInsight > 0
-                ? `Weight is up by ${weightInsight.toFixed(1)} kg since previous reading. Consider adjusting training/nutrition plan.`
-                : 'Weight is stable since previous reading. Consistency is good.'}
+          {currentMetrics && previousMetrics
+            ? weightInsight
+            : 'Log one more body metric reading to unlock progress insight here.'}
         </p>
       </section>
 

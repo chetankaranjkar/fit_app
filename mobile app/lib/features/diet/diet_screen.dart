@@ -9,6 +9,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/fitness_text.dart';
 import '../../widgets/glass_card.dart';
+import '../../widgets/athletic_artwork.dart';
 import '../../widgets/premium_background.dart';
 import '../shell/shell_layout_metrics.dart';
 import '../supplements/assigned_supplements_screen.dart';
@@ -58,10 +59,12 @@ class _DietScreenState extends ConsumerState<DietScreen> {
                 physics: const BouncingScrollPhysics(
                     parent: AlwaysScrollableScrollPhysics()),
                 slivers: [
-                  const CupertinoSliverNavigationBar(
-                    largeTitle: Text('Diet'),
-                    border: null,
-                  ),
+                  const SliverToBoxAdapter(
+                      child: Padding(
+                    padding: EdgeInsets.fromLTRB(20, 20, 20, 24),
+                    child: EditorialHeading(
+                        label: 'Nutrition', title: 'Fuel your potential.'),
+                  )),
                   CupertinoSliverRefreshControl(
                     onRefresh: _onPullRefresh,
                   ),
@@ -81,10 +84,12 @@ class _DietScreenState extends ConsumerState<DietScreen> {
                 physics: const BouncingScrollPhysics(
                     parent: AlwaysScrollableScrollPhysics()),
                 slivers: [
-                  const CupertinoSliverNavigationBar(
-                    largeTitle: Text('Diet'),
-                    border: null,
-                  ),
+                  const SliverToBoxAdapter(
+                      child: Padding(
+                    padding: EdgeInsets.fromLTRB(20, 20, 20, 24),
+                    child: EditorialHeading(
+                        label: 'Nutrition', title: 'Fuel your potential.'),
+                  )),
                   SliverFillRemaining(
                     hasScrollBody: false,
                     child: ErrorStateView(
@@ -100,10 +105,12 @@ class _DietScreenState extends ConsumerState<DietScreen> {
                     physics: const BouncingScrollPhysics(
                         parent: AlwaysScrollableScrollPhysics()),
                     slivers: [
-                      const CupertinoSliverNavigationBar(
-                        largeTitle: Text('Diet'),
-                        border: null,
-                      ),
+                      const SliverToBoxAdapter(
+                          child: Padding(
+                        padding: EdgeInsets.fromLTRB(20, 20, 20, 24),
+                        child: EditorialHeading(
+                            label: 'Nutrition', title: 'Fuel your potential.'),
+                      )),
                       CupertinoSliverRefreshControl(
                         onRefresh: _onPullRefresh,
                       ),
@@ -136,10 +143,12 @@ class _DietScreenState extends ConsumerState<DietScreen> {
                   physics: const BouncingScrollPhysics(
                       parent: AlwaysScrollableScrollPhysics()),
                   slivers: [
-                    const CupertinoSliverNavigationBar(
-                      largeTitle: Text('Diet'),
-                      border: null,
-                    ),
+                    const SliverToBoxAdapter(
+                        child: Padding(
+                      padding: EdgeInsets.fromLTRB(20, 20, 20, 24),
+                      child: EditorialHeading(
+                          label: 'Nutrition', title: 'Fuel your potential.'),
+                    )),
                     CupertinoSliverRefreshControl(
                       onRefresh: _onPullRefresh,
                     ),
@@ -147,9 +156,6 @@ class _DietScreenState extends ConsumerState<DietScreen> {
                       padding: ShellLayoutMetrics.scrollPadding(context),
                       sliver: SliverList(
                         delegate: SliverChildListDelegate([
-                          Text('Your assigned meal plan',
-                              style: FitnessText.body(context)),
-                          const SizedBox(height: AppSpacing.lg),
                           DietNutritionHero(plan: data),
                           const SizedBox(height: AppSpacing.xl),
                           Text(DietCopy.assignedMeals,

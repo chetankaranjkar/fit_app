@@ -8,7 +8,7 @@ import '../theme/app_theme.dart';
 import '../theme/app_typography.dart';
 import 'press_scale.dart';
 
-enum AppButtonStyle { primary, secondary, plain, danger }
+enum AppButtonStyle { primary, secondary, plain, danger, contrast }
 
 class AppButton extends StatelessWidget {
   const AppButton({
@@ -35,12 +35,16 @@ class AppButton extends StatelessWidget {
     Color foreground;
 
     switch (style) {
+      case AppButtonStyle.contrast:
+        foreground = CupertinoColors.white;
+        solidBg = const Color(0xFF171A17);
+        break;
       case AppButtonStyle.primary:
         foreground = CupertinoColors.white;
         solidBg = AppColors.accent;
         break;
       case AppButtonStyle.secondary:
-        solidBg = isDark ? AppColors.surfaceDarkAlt : const Color(0xFFEDE8E3);
+        solidBg = AppColors.resolveSurfaceAlt(context);
         foreground = isDark ? CupertinoColors.white : AppColors.textLight;
         break;
       case AppButtonStyle.plain:

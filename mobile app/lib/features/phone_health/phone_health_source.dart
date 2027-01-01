@@ -14,6 +14,13 @@ abstract class PhoneHealthSource {
 
   Future<bool> requestReadAccess();
 
+  /// Extra types used by the Google Fit screen. Defaults to the core grant.
+  Future<bool> hasExtendedAccess() => hasReadAccess();
+
+  Future<bool> requestExtendedAccess() => requestReadAccess();
+
+  Future<void> revokeAccess() async {}
+
   /// [vitalsFrom] and [vitalsTo] limit heart rate, oxygen, and active calories.
   /// The Google Fit screen omits them and reads the last 30 days.
   Future<PhoneHealthSnapshot> read({
@@ -29,6 +36,7 @@ class HealthConnectSource implements PhoneHealthSource {
   final Health _health;
   var _configured = false;
 
+  /// Core types already used by the Google Fit screen and workout band card.
   static const readTypes = <HealthDataType>[
     HealthDataType.STEPS,
     HealthDataType.WEIGHT,
@@ -36,6 +44,14 @@ class HealthConnectSource implements PhoneHealthSource {
     HealthDataType.HEART_RATE,
     HealthDataType.BLOOD_OXYGEN,
     HealthDataType.ACTIVE_ENERGY_BURNED,
+  ];
+
+  /// Additional Health Connect types. Requested only from the Google Fit screen.
+  static const extendedTypes = <HealthDataType>[
+    HealthDataType.BODY_FAT_PERCENTAGE,
+    HealthDataType.LEAN_BODY_MASS,
+    HealthDataType.DISTANCE_DELTA,
+    HealthDataType.SLEEP_ASLEEP,
   ];
 
   static const readAccess = <HealthDataAccess>[
@@ -46,6 +62,9 @@ class HealthConnectSource implements PhoneHealthSource {
     HealthDataAccess.READ,
     HealthDataAccess.READ,
   ];
+
+  static List<HealthDataAccess> _reads(int count) =>
+      List<HealthDataAccess>.filled(count, HealthDataAccess.READ);
 
   Future<void> _ensureConfigured() async {
     if (_configured) return;
@@ -79,6 +98,27 @@ class HealthConnectSource implements PhoneHealthSource {
   }
 
   @override
+  Future<bool> hasExtendedAccess() async {
+    await _ensureConfigured();
+    final granted = await _health.hasPermissions(extendedTypes, permissions: _reads(extendedTypes.length));
+    return granted == true;
+  }
+
+  @override
+  Future<bool> requestExtendedAccess() async {
+    await _ensureConfigured();
+    final core = await requestReadAccess();
+    if (!core) return false;
+    return _health.requestAuthorization(extendedTypes, permissions: _reads(extendedTypes.length));
+  }
+
+  @override
+  Future<void> revokeAccess() async {
+    await _ensureConfigured();
+    await _health.revokePermissions();
+  }
+
+  @override
   Future<PhoneHealthSnapshot> read({
     required DateTime now,
     DateTime? vitalsFrom,
@@ -98,7 +138,9 @@ class HealthConnectSource implements PhoneHealthSource {
       }
     }
 
-    final points = await _health.getHealthDataFromTypes(
+    final start = windowed ? vitalsFrom : todayStart.subtract(const Duration(days: 30));
+    final end = windowed ? vitalsTo : local;
+    final points = await _readTypes(
       types: [
         if (!windowed) HealthDataType.WEIGHT,
         if (!windowed) HealthDataType.WORKOUT,
@@ -106,21 +148,70 @@ class HealthConnectSource implements PhoneHealthSource {
         HealthDataType.BLOOD_OXYGEN,
         HealthDataType.ACTIVE_ENERGY_BURNED,
       ],
-      startTime: windowed ? vitalsFrom : todayStart.subtract(const Duration(days: 30)),
-      endTime: windowed ? vitalsTo : local,
+      startTime: start,
+      endTime: end,
     );
+    final extended = windowed
+        ? const <HealthDataPoint>[]
+        : await _readTypes(
+            types: extendedTypes,
+            startTime: start,
+            endTime: end,
+          );
 
     final weights = <PhoneWeightReading>[];
+    final bodyFat = <PhoneBodyFatReading>[];
+    final leanMass = <PhoneLeanMassReading>[];
+    final distances = <PhoneDistanceSample>[];
+    final sleep = <PhoneSleepReading>[];
     final workouts = <PhoneWorkoutReading>[];
     final heartRates = <PhoneHeartRateReading>[];
     final bloodOxygen = <PhoneBloodOxygenReading>[];
     final calories = <PhoneCalorieSample>[];
-    for (final point in points) {
+    for (final point in [...points, ...extended]) {
       if (point.type == HealthDataType.WEIGHT && point.value is NumericHealthValue) {
         final numeric = (point.value as NumericHealthValue).numericValue;
         final kg = weightKilograms(numericValue: numeric, unit: point.unit);
         if (kg == null) continue;
-        weights.add(PhoneWeightReading(kilograms: kg, recordedAt: point.dateFrom));
+        weights.add(PhoneWeightReading(
+          kilograms: kg,
+          recordedAt: point.dateFrom,
+          sourceRecordId: _recordId(point),
+          deviceName: _deviceName(point),
+          originalUnit: point.unit.name,
+          originalValue: numeric.toDouble(),
+        ));
+      } else if (point.type == HealthDataType.BODY_FAT_PERCENTAGE && point.value is NumericHealthValue) {
+        final percent = bodyFatPercent((point.value as NumericHealthValue).numericValue);
+        if (percent == null) continue;
+        bodyFat.add(PhoneBodyFatReading(
+          percent: percent,
+          recordedAt: point.dateFrom,
+          sourceRecordId: _recordId(point),
+          deviceName: _deviceName(point),
+        ));
+      } else if (point.type == HealthDataType.LEAN_BODY_MASS && point.value is NumericHealthValue) {
+        final numeric = (point.value as NumericHealthValue).numericValue;
+        final kg = weightKilograms(numericValue: numeric, unit: point.unit);
+        if (kg == null) continue;
+        leanMass.add(PhoneLeanMassReading(
+          kilograms: kg,
+          recordedAt: point.dateFrom,
+          sourceRecordId: _recordId(point),
+          deviceName: _deviceName(point),
+          originalUnit: point.unit.name,
+        ));
+      } else if (point.type == HealthDataType.DISTANCE_DELTA && point.value is NumericHealthValue) {
+        final meters = distanceMeters(
+          numericValue: (point.value as NumericHealthValue).numericValue,
+          unit: point.unit,
+        );
+        if (meters == null) continue;
+        distances.add(PhoneDistanceSample(meters: meters, start: point.dateFrom, end: point.dateTo));
+      } else if (point.type == HealthDataType.SLEEP_ASLEEP && point.value is NumericHealthValue) {
+        final minutes = (point.value as NumericHealthValue).numericValue.toDouble();
+        if (minutes <= 0) continue;
+        sleep.add(PhoneSleepReading(minutes: minutes, start: point.dateFrom, end: point.dateTo));
       } else if (point.type == HealthDataType.WORKOUT && point.value is WorkoutHealthValue) {
         final workout = point.value as WorkoutHealthValue;
         workouts.add(
@@ -129,6 +220,8 @@ class HealthConnectSource implements PhoneHealthSource {
             start: point.dateFrom,
             end: point.dateTo,
             energyKcal: workout.totalEnergyBurned,
+            sourceRecordId: _recordId(point),
+            deviceName: _deviceName(point),
           ),
         );
       } else if (point.type == HealthDataType.HEART_RATE && point.value is NumericHealthValue) {
@@ -153,7 +246,38 @@ class HealthConnectSource implements PhoneHealthSource {
       heartRates: heartRates,
       bloodOxygen: bloodOxygen,
       calories: calories,
+      bodyFat: bodyFat,
+      leanMass: leanMass,
+      distances: distances,
+      sleep: sleep,
       heartRateLimit: windowed ? 800 : 24,
     );
+  }
+
+  Future<List<HealthDataPoint>> _readTypes({
+    required List<HealthDataType> types,
+    required DateTime startTime,
+    required DateTime endTime,
+  }) async {
+    if (types.isEmpty) return const [];
+    try {
+      return await _health.getHealthDataFromTypes(
+        types: types,
+        startTime: startTime,
+        endTime: endTime,
+      );
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  String? _recordId(HealthDataPoint point) {
+    final uuid = point.uuid.trim();
+    return uuid.isEmpty ? null : uuid;
+  }
+
+  String? _deviceName(HealthDataPoint point) {
+    final name = point.sourceName.trim();
+    return name.isEmpty ? null : name;
   }
 }

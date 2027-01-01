@@ -20,6 +20,7 @@ import '../../widgets/press_scale.dart';
 import '../../widgets/premium_background.dart';
 import '../shell/shell_layout_metrics.dart';
 import 'logic/recorded_work.dart';
+import 'logic/session_exercise_lines.dart';
 import 'logic/session_duration.dart';
 import 'logic/set_completion_validator.dart';
 import 'logic/today_workout_gate.dart';
@@ -45,7 +46,8 @@ class WorkoutDetailScreen extends ConsumerWidget {
         children: [
           const Positioned.fill(child: PremiumBackground()),
           session.when(
-            loading: () => const Center(child: CupertinoActivityIndicator(radius: 14)),
+            loading: () =>
+                const Center(child: CupertinoActivityIndicator(radius: 14)),
             error: (e, _) => Center(
               child: Padding(
                 padding: const EdgeInsets.all(AppSpacing.lg),
@@ -102,7 +104,7 @@ class _WorkoutDetailBodyState extends ConsumerState<_WorkoutDetailBody> {
       setState(() {
         _session = decision.session;
         if (_isSaved(decision.session)) {
-          for (final line in widget.tpl.exercises) {
+          for (final line in sessionExerciseLines(decision.session!)) {
             _expanded.add(line.planExerciseId);
           }
         }
@@ -114,23 +116,27 @@ class _WorkoutDetailBodyState extends ConsumerState<_WorkoutDetailBody> {
 
   bool _isSaved(ActiveWorkoutSession? session) =>
       session != null &&
-      (session.pendingCompleteSync || session.status.toLowerCase() == 'completed');
+      (session.pendingCompleteSync ||
+          session.status.toLowerCase() == 'completed');
 
   List<TrackedWorkoutSet> _setsFor(int exerciseId) {
     final session = _session;
     if (session == null) return const [];
     for (final group in session.exercises) {
       if (group.exerciseId != exerciseId) continue;
-      final sets = [...group.sets]..sort((a, b) => a.setNumber.compareTo(b.setNumber));
+      final sets = [...group.sets]
+        ..sort((a, b) => a.setNumber.compareTo(b.setNumber));
       return sets;
     }
     return const [];
   }
 
-  Future<void> _logSet(MeWorkoutExerciseLine line, int setNumber, int reps, double weight) async {
+  Future<void> _logSet(MeWorkoutExerciseLine line, int setNumber, int reps,
+      double weight) async {
     if (_isSaved(_session)) {
-      _alert('Workout saved', 'Today’s workout is already complete. Start another session if you want to train again.');
-      return;
+      _alert('Workout saved',
+          'Today’s workout is already complete. Start another session if you want to train again.');
+      throw const ApiException('This workout is already saved.');
     }
     final trackedBefore = _setsFor(line.exerciseId);
     final previousDone = setNumber <= 1 ||
@@ -141,7 +147,7 @@ class _WorkoutDetailBodyState extends ConsumerState<_WorkoutDetailBody> {
     );
     if (blocked != null) {
       _alert('Set order', blocked);
-      return;
+      throw ApiException(blocked);
     }
 
     setState(() => _savingSetId = line.exerciseId * 100 + setNumber);
@@ -151,10 +157,13 @@ class _WorkoutDetailBodyState extends ConsumerState<_WorkoutDetailBody> {
       if (tracked == null) {
         final reloaded = await _repo.reloadSession(session);
         if (reloaded != null && mounted) setState(() => _session = reloaded);
-        tracked = reloaded == null ? null : _findSet(reloaded, line.exerciseId, setNumber);
+        tracked = reloaded == null
+            ? null
+            : _findSet(reloaded, line.exerciseId, setNumber);
       }
       if (tracked == null) {
-        throw const ApiException('This set is not on today\'s workout session.');
+        throw const ApiException(
+            'Your saved session has different exercises. The screen has been updated; continue the saved workout below.');
       }
       await _repo.logSet(
         session: _session ?? session,
@@ -184,7 +193,8 @@ class _WorkoutDetailBodyState extends ConsumerState<_WorkoutDetailBody> {
       throw const ApiException('This workout is already saved for today.');
     }
     if (current != null &&
-        (current.workoutPlanId == null || current.workoutPlanId == widget.plan.id)) {
+        (current.workoutPlanId == null ||
+            current.workoutPlanId == widget.plan.id)) {
       return current;
     }
     final memberId = await ref.read(memberIdProvider.future);
@@ -192,7 +202,8 @@ class _WorkoutDetailBodyState extends ConsumerState<_WorkoutDetailBody> {
       memberId: memberId,
       workoutPlanId: widget.plan.id,
     );
-    if (decision.action == TodayWorkoutAction.viewCompleted && decision.session != null) {
+    if (decision.action == TodayWorkoutAction.viewCompleted &&
+        decision.session != null) {
       if (mounted) setState(() => _session = decision.session);
       throw const ApiException('This workout is already saved for today.');
     }
@@ -201,13 +212,15 @@ class _WorkoutDetailBodyState extends ConsumerState<_WorkoutDetailBody> {
         'Another workout is still in progress. Finish that session before logging this plan.',
       );
     }
-    final session = decision.action == TodayWorkoutAction.resume && decision.session != null
-        ? decision.session!
-        : await _repo.resolveOrStart(
-            memberId: memberId,
-            workoutPlanId: widget.plan.id,
-          );
-    if (session.workoutPlanId != null && session.workoutPlanId != widget.plan.id) {
+    final session =
+        decision.action == TodayWorkoutAction.resume && decision.session != null
+            ? decision.session!
+            : await _repo.resolveOrStart(
+                memberId: memberId,
+                workoutPlanId: widget.plan.id,
+              );
+    if (session.workoutPlanId != null &&
+        session.workoutPlanId != widget.plan.id) {
       throw const ApiException(
         'Another workout is still in progress. Finish that session before logging this plan.',
       );
@@ -216,7 +229,8 @@ class _WorkoutDetailBodyState extends ConsumerState<_WorkoutDetailBody> {
     return session;
   }
 
-  TrackedWorkoutSet? _findSet(ActiveWorkoutSession session, int exerciseId, int setNumber) {
+  TrackedWorkoutSet? _findSet(
+      ActiveWorkoutSession session, int exerciseId, int setNumber) {
     for (final group in session.exercises) {
       if (group.exerciseId != exerciseId) continue;
       for (final set in group.sets) {
@@ -276,7 +290,7 @@ class _WorkoutDetailBodyState extends ConsumerState<_WorkoutDetailBody> {
       if (mounted) {
         setState(() {
           _session = done;
-          for (final line in widget.tpl.exercises) {
+          for (final line in sessionExerciseLines(done)) {
             _expanded.add(line.planExerciseId);
           }
         });
@@ -298,13 +312,15 @@ class _WorkoutDetailBodyState extends ConsumerState<_WorkoutDetailBody> {
   }
 
   String _completionSummary(ActiveWorkoutSession session) {
-    final exercises = session.exercises.where((g) => g.sets.any((s) => s.isCompleted)).length;
+    final exercises =
+        session.exercises.where((g) => g.sets.any((s) => s.isCompleted)).length;
     final volume = RecordedWork.score(
       session.totalSets,
       [
         for (final group in session.exercises)
           for (final set in group.sets)
-            if (set.isCompleted) PerformedSet(weight: set.actualWeight, reps: set.actualReps),
+            if (set.isCompleted)
+              PerformedSet(weight: set.actualWeight, reps: set.actualReps),
       ],
     );
     final duration = trainingDurationMinutes([
@@ -318,7 +334,8 @@ class _WorkoutDetailBodyState extends ConsumerState<_WorkoutDetailBody> {
       '$exercises exercises',
       '${session.completedSets}/${session.totalSets} sets',
       if (duration != null && duration > 0) '$duration min',
-      recordedVolumeLabel(volume: volume.volume, volumeComplete: volume.volumeComplete),
+      recordedVolumeLabel(
+          volume: volume.volume, volumeComplete: volume.volumeComplete),
       if (session.pendingCompleteSync) 'Saved on device — waiting to sync',
     ].join(' · ');
   }
@@ -328,7 +345,8 @@ class _WorkoutDetailBodyState extends ConsumerState<_WorkoutDetailBody> {
       context: context,
       builder: (ctx) => CupertinoAlertDialog(
         title: const Text('Start another session?'),
-        content: const Text('The workout already saved today stays in your history.'),
+        content: const Text(
+            'The workout already saved today stays in your history.'),
         actions: [
           CupertinoDialogAction(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -373,16 +391,20 @@ class _WorkoutDetailBodyState extends ConsumerState<_WorkoutDetailBody> {
   Widget build(BuildContext context) {
     final plan = widget.plan;
     final tpl = widget.tpl;
+    final exercises =
+        _session == null ? tpl.exercises : sessionExerciseLines(_session!);
     final bottomPad = ShellLayoutMetrics.contentBottomPadding(context);
 
     return Column(
       children: [
         Expanded(
           child: CustomScrollView(
-            physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+            physics: const BouncingScrollPhysics(
+                parent: AlwaysScrollableScrollPhysics()),
             slivers: [
               CupertinoSliverNavigationBar(
-                largeTitle: Text(plan.planName),
+                largeTitle: Text(plan.planName,
+                    maxLines: 2, overflow: TextOverflow.ellipsis),
                 border: null,
               ),
               SliverPadding(
@@ -394,21 +416,49 @@ class _WorkoutDetailBodyState extends ConsumerState<_WorkoutDetailBody> {
                 ),
                 sliver: SliverList(
                   delegate: SliverChildListDelegate([
-                    _DetailHero(plan: plan, tpl: tpl),
+                    if (_session == null)
+                      _DetailHero(plan: plan, tpl: tpl)
+                    else
+                      GlassCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                                _isSaved(_session)
+                                    ? 'SAVED WORKOUT'
+                                    : 'CONTINUE YOUR SESSION',
+                                style: FitnessText.label(context)),
+                            const SizedBox(height: AppSpacing.sm),
+                            Text(
+                                'Opened ${(_session!.workoutDate ?? _session!.startTimeUtc)?.toLocal().toString().split(' ').first ?? 'earlier'}',
+                                style: FitnessText.body(context)),
+                            const SizedBox(height: AppSpacing.sm),
+                            Text(
+                                '${_session!.completedSets} of ${_session!.totalSets} sets logged',
+                                style: FitnessText.title(context)),
+                            const SizedBox(height: AppSpacing.sm),
+                            Text(
+                                'Exercises and targets are from this saved session.',
+                                style: FitnessText.body(context)),
+                          ],
+                        ),
+                      ),
                     const SizedBox(height: AppSpacing.lg),
-                    if (tpl.isRestDay)
+                    if (_session == null && tpl.isRestDay)
                       GlassCard(
                         radius: 24,
                         tint: AppColors.neonPurple.withValues(alpha: 0.08),
                         child: Row(
                           children: [
-                            const Icon(CupertinoIcons.moon_stars_fill, color: AppColors.neonPurple),
+                            const Icon(CupertinoIcons.moon_stars_fill,
+                                color: AppColors.neonPurple),
                             const SizedBox(width: AppSpacing.md),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text('Recovery emphasis', style: FitnessText.title(context)),
+                                  Text('Recovery emphasis',
+                                      style: FitnessText.title(context)),
                                   Text(
                                     '${tpl.todayDayName ?? 'Today'} is programmed as rest. '
                                     'Keep nervous system fresh.',
@@ -420,7 +470,7 @@ class _WorkoutDetailBodyState extends ConsumerState<_WorkoutDetailBody> {
                           ],
                         ),
                       ),
-                    if (tpl.warmups.isNotEmpty) ...[
+                    if (_session == null && tpl.warmups.isNotEmpty) ...[
                       Text('WARMUP', style: FitnessText.label(context)),
                       const SizedBox(height: AppSpacing.sm),
                       for (final w in tpl.warmups) ...[
@@ -431,7 +481,8 @@ class _WorkoutDetailBodyState extends ConsumerState<_WorkoutDetailBody> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(w.name, style: FitnessText.title(context)),
+                                    Text(w.name,
+                                        style: FitnessText.title(context)),
                                     Text(
                                       '${w.durationSeconds}s · ${w.bodyPart ?? 'Mobility'}',
                                       style: FitnessText.body(context),
@@ -446,20 +497,22 @@ class _WorkoutDetailBodyState extends ConsumerState<_WorkoutDetailBody> {
                       ],
                       const SizedBox(height: AppSpacing.md),
                     ],
-                    if (tpl.exercises.isNotEmpty) ...[
+                    if (exercises.isNotEmpty) ...[
                       Row(
                         children: [
                           Text('WORKOUT', style: FitnessText.label(context)),
                           const Spacer(),
                           Text(
                             _session == null
-                                ? '${tpl.exercises.length} blocks'
+                                ? '${exercises.length} blocks'
                                 : '${_session!.completedSets} sets saved',
-                            style: FitnessText.chip(context, color: AppColors.neonCyan),
+                            style: FitnessText.chip(context,
+                                color: AppColors.neonCyan),
                           ),
                         ],
                       ),
-                      if ((_session?.completedSets ?? 0) > 0 && !_isSaved(_session)) ...[
+                      if ((_session?.completedSets ?? 0) > 0 &&
+                          !_isSaved(_session)) ...[
                         const SizedBox(height: AppSpacing.sm),
                         CupertinoButton(
                           padding: const EdgeInsets.symmetric(vertical: 10),
@@ -468,7 +521,8 @@ class _WorkoutDetailBodyState extends ConsumerState<_WorkoutDetailBody> {
                           onPressed: _finishing ? null : _finishWorkout,
                           child: Text(
                             _finishing ? 'Saving workout…' : 'Finish workout',
-                            style: FitnessText.chip(context, color: AppColors.success),
+                            style: FitnessText.chip(context,
+                                color: AppColors.success),
                           ),
                         ),
                       ],
@@ -478,7 +532,8 @@ class _WorkoutDetailBodyState extends ConsumerState<_WorkoutDetailBody> {
                           _session!.pendingCompleteSync
                               ? 'Saved on device — waiting to sync'
                               : 'Synced',
-                          style: FitnessText.body(context, color: AppColors.success),
+                          style: FitnessText.body(context,
+                              color: AppColors.success),
                         ),
                         const SizedBox(height: AppSpacing.sm),
                         Text(
@@ -490,23 +545,28 @@ class _WorkoutDetailBodyState extends ConsumerState<_WorkoutDetailBody> {
                       ],
                       const SizedBox(height: AppSpacing.sm),
                     ],
-                    for (var i = 0; i < tpl.exercises.length; i++) ...[
+                    for (var i = 0; i < exercises.length; i++) ...[
                       _ExerciseLabCard(
-                        key: ValueKey(tpl.exercises[i].planExerciseId),
-                        line: tpl.exercises[i],
-                        trackedSets: _setsFor(tpl.exercises[i].exerciseId),
-                        savingSetNumber: _savingSetNumberFor(tpl.exercises[i].exerciseId),
-                        expanded: _expanded.contains(tpl.exercises[i].planExerciseId),
+                        key: ValueKey(
+                            '${_session?.sessionId}:${exercises[i].exerciseId}:${exercises[i].targetSets}'),
+                        line: exercises[i],
+                        trackedSets: _setsFor(exercises[i].exerciseId),
+                        savingSetNumber:
+                            _savingSetNumberFor(exercises[i].exerciseId),
+                        expanded:
+                            _expanded.contains(exercises[i].planExerciseId),
                         readOnly: _isSaved(_session),
-                        onToggle: () => _toggle(tpl.exercises[i].planExerciseId),
+                        onToggle: () => _toggle(exercises[i].planExerciseId),
                         onLogSet: (setNumber, reps, weight) =>
-                            _logSet(tpl.exercises[i], setNumber, reps, weight),
+                            _logSet(exercises[i], setNumber, reps, weight),
                       ),
-                      if (i != tpl.exercises.length - 1) const SizedBox(height: AppSpacing.md),
+                      if (i != exercises.length - 1)
+                        const SizedBox(height: AppSpacing.md),
                     ],
-                    if (tpl.stretches.isNotEmpty) ...[
+                    if (_session == null && tpl.stretches.isNotEmpty) ...[
                       const SizedBox(height: AppSpacing.lg),
-                      Text('RECOVERY STRETCH', style: FitnessText.label(context)),
+                      Text('RECOVERY STRETCH',
+                          style: FitnessText.label(context)),
                       const SizedBox(height: AppSpacing.sm),
                       for (final s in tpl.stretches) ...[
                         GlassCard(
@@ -516,7 +576,8 @@ class _WorkoutDetailBodyState extends ConsumerState<_WorkoutDetailBody> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(s.name, style: FitnessText.title(context)),
+                                    Text(s.name,
+                                        style: FitnessText.title(context)),
                                     Text(
                                       '${s.durationSeconds}s · ${s.bodyPart ?? 'Mobility'}',
                                       style: FitnessText.body(context),
@@ -531,7 +592,8 @@ class _WorkoutDetailBodyState extends ConsumerState<_WorkoutDetailBody> {
                       ],
                     ],
                     const SizedBox(height: AppSpacing.lg),
-                    if (tpl.exercises.isNotEmpty) _VolumeInsight(exercises: tpl.exercises),
+                    if (exercises.isNotEmpty)
+                      _VolumeInsight(exercises: tpl.exercises),
                     const SizedBox(height: AppSpacing.lg),
                     _PrRecordsStrip(exercises: tpl.exercises),
                     const SizedBox(height: AppSpacing.lg),
@@ -547,62 +609,70 @@ class _WorkoutDetailBodyState extends ConsumerState<_WorkoutDetailBody> {
           width: double.infinity,
           decoration: BoxDecoration(
             color: AppColors.bgDark.withValues(alpha: 0.88),
-            border: Border(top: BorderSide(color: AppColors.borderDark.withValues(alpha: 0.55))),
+            border: Border(
+                top: BorderSide(
+                    color: AppColors.borderDark.withValues(alpha: 0.55))),
           ),
           child: SafeArea(
             top: false,
-            minimum: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.md, AppSpacing.lg, AppSpacing.md),
+            minimum: const EdgeInsets.fromLTRB(
+                AppSpacing.lg, AppSpacing.md, AppSpacing.lg, AppSpacing.md),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 CupertinoButton(
-              padding: EdgeInsets.zero,
-              onPressed: () {
-                final saved = _isSaved(_session);
-                final live = _session != null && !saved;
-                if (saved) return;
-                if (live) {
-                  launchLiveWorkoutSession(context, ref, plan: plan, template: tpl);
-                  return;
-                }
-                launchFullWorkoutFlow(context, ref, plan: plan);
-              },
-              child: Container(
-                height: 54,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(18),
-                  gradient: AppColors.neonGradient,
-                  boxShadow: AppColors.purpleGlow(opacity: 0.4, blur: 22),
-                ),
-                child: Center(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        _isSaved(_session) ? CupertinoIcons.checkmark_alt : CupertinoIcons.play_fill,
-                        color: CupertinoColors.white,
+                  padding: EdgeInsets.zero,
+                  onPressed: () {
+                    final saved = _isSaved(_session);
+                    final live = _session != null && !saved;
+                    if (saved) return;
+                    if (live) {
+                      launchLiveWorkoutSession(context, ref,
+                          plan: plan, template: tpl);
+                      return;
+                    }
+                    launchFullWorkoutFlow(context, ref, plan: plan);
+                  },
+                  child: Container(
+                    height: 54,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(18),
+                      gradient: AppColors.neonGradient,
+                      boxShadow: AppColors.purpleGlow(opacity: 0.4, blur: 22),
+                    ),
+                    child: Center(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _isSaved(_session)
+                                ? CupertinoIcons.checkmark_alt
+                                : CupertinoIcons.play_fill,
+                            color: CupertinoColors.white,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            _isSaved(_session)
+                                ? 'VIEW COMPLETED WORKOUT'
+                                : _session != null
+                                    ? 'RESUME WORKOUT'
+                                    : 'START WORKOUT',
+                            style: FitnessText.chip(context).copyWith(
+                                color: CupertinoColors.white,
+                                letterSpacing: 1.1),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 8),
-                      Text(
-                        _isSaved(_session)
-                            ? 'VIEW COMPLETED WORKOUT'
-                            : _session != null
-                                ? 'RESUME WORKOUT'
-                                : 'START WORKOUT',
-                        style: FitnessText.chip(context)
-                            .copyWith(color: CupertinoColors.white, letterSpacing: 1.1),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
-              ),
                 ),
                 if (_isSaved(_session))
                   CupertinoButton(
                     onPressed: _startAnother,
                     child: Text(
                       'Start another session',
-                      style: FitnessText.chip(context, color: AppColors.neonCyan),
+                      style:
+                          FitnessText.chip(context, color: AppColors.neonCyan),
                     ),
                   ),
               ],
@@ -673,22 +743,27 @@ class _DetailHero extends StatelessWidget {
                   Row(
                     children: [
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 5),
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(999),
                           color: diff.withValues(alpha: 0.18),
-                          border: Border.all(color: diff.withValues(alpha: 0.45)),
+                          border:
+                              Border.all(color: diff.withValues(alpha: 0.45)),
                         ),
                         child: Text(
-                          (plan.difficultyLevel ?? plan.workoutType).toUpperCase(),
-                          style: FitnessText.label(context).copyWith(color: diff),
+                          (plan.difficultyLevel ?? plan.workoutType)
+                              .toUpperCase(),
+                          style:
+                              FitnessText.label(context).copyWith(color: diff),
                         ),
                       ),
                       const Spacer(),
                       if (tpl.todayDayName != null)
                         Text(
                           tpl.todayDayName!.toUpperCase(),
-                          style: FitnessText.label(context).copyWith(color: AppColors.neonCyan),
+                          style: FitnessText.label(context)
+                              .copyWith(color: AppColors.neonCyan),
                         ),
                     ],
                   ),
@@ -697,16 +772,19 @@ class _DetailHero extends StatelessWidget {
                     plan.planName,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: FitnessText.display(context, size: 26).copyWith(color: CupertinoColors.white),
+                    style: FitnessText.display(context, size: 26)
+                        .copyWith(color: AppColors.resolveText(context)),
                   ),
                   const SizedBox(height: 6),
                   Text(
                     [
                       plan.workoutType,
                       'est. $kcal kcal',
-                      if (tpl.templateMode != 'LEGACY' && tpl.currentProgramWeek != null)
+                      if (tpl.templateMode != 'LEGACY' &&
+                          tpl.currentProgramWeek != null)
                         'Week ${tpl.currentProgramWeek}',
-                      if (tpl.templateMode != 'LEGACY' && tpl.currentProgramDay != null)
+                      if (tpl.templateMode != 'LEGACY' &&
+                          tpl.currentProgramDay != null)
                         'Day ${tpl.currentProgramDay}',
                     ].join(' • '),
                     style: FitnessText.body(context).copyWith(
@@ -760,12 +838,19 @@ class _ExerciseLabCardState extends State<_ExerciseLabCard> {
     final setCount = math.max(1, line.targetSets);
     _weightCtrls = List.generate(setCount, (i) {
       final tracked = _tracked(i + 1);
-      final wSeed = tracked?.actualWeight ?? tracked?.targetWeight ?? line.lastWeightUsed ?? line.suggestedWeight;
-      return TextEditingController(text: wSeed != null && wSeed > 0 ? _fmtNum(wSeed) : '');
+      final wSeed = tracked?.actualWeight ??
+          tracked?.targetWeight ??
+          line.lastWeightUsed ??
+          line.suggestedWeight;
+      return TextEditingController(
+          text: wSeed != null && wSeed >= 0 ? _fmtNum(wSeed) : '');
     });
     _repsCtrls = List.generate(setCount, (i) {
       final tracked = _tracked(i + 1);
-      final rSeed = tracked?.actualReps ?? tracked?.targetReps ?? line.lastRepsDone ?? line.targetReps;
+      final rSeed = tracked?.actualReps ??
+          tracked?.targetReps ??
+          line.lastRepsDone ??
+          line.targetReps;
       return TextEditingController(text: rSeed > 0 ? '$rSeed' : '');
     });
   }
@@ -796,7 +881,9 @@ class _ExerciseLabCardState extends State<_ExerciseLabCard> {
     for (var i = 0; i < _weightCtrls.length; i++) {
       final set = _tracked(i + 1);
       if (set == null || !set.isCompleted) continue;
-      if (set.actualWeight != null) _weightCtrls[i].text = _fmtNum(set.actualWeight!);
+      if (set.actualWeight != null) {
+        _weightCtrls[i].text = _fmtNum(set.actualWeight!);
+      }
       if (set.actualReps != null) _repsCtrls[i].text = '${set.actualReps}';
     }
   }
@@ -841,7 +928,6 @@ class _ExerciseLabCardState extends State<_ExerciseLabCard> {
       child: GlassCard(
         radius: 26,
         padding: const EdgeInsets.all(AppSpacing.md),
-        tint: AppColors.neonBlue.withValues(alpha: 0.04),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -851,24 +937,21 @@ class _ExerciseLabCardState extends State<_ExerciseLabCard> {
                 ClipRRect(
                   borderRadius: BorderRadius.circular(18),
                   child: SizedBox(
-                    width: 72,
-                    height: 72,
+                    width: 48,
+                    height: 48,
                     child: Container(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [
-                                  AppColors.neonBlue.withValues(alpha: 0.75),
-                                  AppColors.neonPurple.withValues(alpha: 0.75),
-                                ],
-                              ),
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              line.exerciseName.isNotEmpty ? line.exerciseName[0].toUpperCase() : '?',
-                              style: FitnessText.display(context, size: 28)
-                                  .copyWith(color: CupertinoColors.white),
-                            ),
-                          ),
+                      decoration: BoxDecoration(
+                        color: AppColors.resolveSurfaceAlt(context),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        line.exerciseName.isNotEmpty
+                            ? line.exerciseName[0].toUpperCase()
+                            : '?',
+                        style: FitnessText.display(context, size: 28)
+                            .copyWith(color: AppColors.resolveText(context)),
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(width: AppSpacing.md),
@@ -876,7 +959,9 @@ class _ExerciseLabCardState extends State<_ExerciseLabCard> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(line.exerciseName, style: FitnessText.title(context).copyWith(fontSize: 18)),
+                      Text(line.exerciseName,
+                          style: FitnessText.title(context)
+                              .copyWith(fontSize: 18)),
                       const SizedBox(height: 4),
                       Text(
                         '${line.targetSets} × ${line.targetReps} • Rest ${line.restSeconds}s',
@@ -886,11 +971,14 @@ class _ExerciseLabCardState extends State<_ExerciseLabCard> {
                         const SizedBox(height: 4),
                         Text(
                           'Previous ${line.lastWeightUsed} kg × ${line.lastRepsDone ?? line.targetReps}',
-                          style: FitnessText.body(context, color: AppColors.success),
+                          style: FitnessText.body(context,
+                              color: AppColors.success),
                         ),
                       ],
                       const SizedBox(height: 6),
-                      Row(
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
                         children: [
                           _TinyPill(
                             label: line.suggestedWeight != null
@@ -898,9 +986,9 @@ class _ExerciseLabCardState extends State<_ExerciseLabCard> {
                                 : 'Auto load',
                             color: AppColors.accent,
                           ),
-                          const SizedBox(width: 6),
                           if (_exerciseDone)
-                            const _TinyPill(label: 'Completed', color: AppColors.success)
+                            const _TinyPill(
+                                label: 'Completed', color: AppColors.success)
                           else
                             _TinyPill(
                               label:
@@ -913,7 +1001,9 @@ class _ExerciseLabCardState extends State<_ExerciseLabCard> {
                   ),
                 ),
                 Icon(
-                  widget.expanded ? CupertinoIcons.chevron_up : CupertinoIcons.chevron_down,
+                  widget.expanded
+                      ? CupertinoIcons.chevron_up
+                      : CupertinoIcons.chevron_down,
                   color: AppColors.resolveTextSecondary(context),
                   size: 18,
                 ),
@@ -940,7 +1030,8 @@ class _ExerciseLabCardState extends State<_ExerciseLabCard> {
                                 previousSetCompleted: i == 0 || _isCompleted(i),
                               ),
                         readOnly: widget.readOnly,
-                        onCompleted: (reps, weight) => widget.onLogSet(i + 1, reps, weight),
+                        onCompleted: (reps, weight) =>
+                            widget.onLogSet(i + 1, reps, weight),
                       ),
                     const SizedBox(height: AppSpacing.sm),
                     CupertinoButton(
@@ -950,21 +1041,24 @@ class _ExerciseLabCardState extends State<_ExerciseLabCard> {
                       onPressed: _restLeft == null ? _startRest : null,
                       child: Text(
                         _restLeft != null ? 'Rest ${_restLeft}s' : 'Start rest',
-                        style: FitnessText.chip(context, color: AppColors.neonCyan),
+                        style: FitnessText.chip(context,
+                            color: AppColors.neonCyan),
                       ),
                     ),
                     if (line.lastWeightUsed != null) ...[
                       const SizedBox(height: AppSpacing.sm),
                       Text(
                         'Last hit: ${line.lastWeightUsed} kg × ${line.lastRepsDone ?? line.targetReps} reps',
-                        style: FitnessText.body(context, color: AppColors.success),
+                        style:
+                            FitnessText.body(context, color: AppColors.success),
                       ),
                     ],
                   ],
                 ),
               ),
-              crossFadeState:
-                  widget.expanded ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+              crossFadeState: widget.expanded
+                  ? CrossFadeState.showSecond
+                  : CrossFadeState.showFirst,
               duration: const Duration(milliseconds: 260),
             ),
           ],
@@ -989,7 +1083,8 @@ class _TinyPill extends StatelessWidget {
         color: color.withValues(alpha: 0.12),
         border: Border.all(color: color.withValues(alpha: 0.35)),
       ),
-      child: Text(label, style: FitnessText.label(context).copyWith(color: color)),
+      child:
+          Text(label, style: FitnessText.label(context).copyWith(color: color)),
     );
   }
 }
@@ -1005,7 +1100,8 @@ class _VolumeInsight extends StatelessWidget {
         .map(
           (e) => FlSpot(
             e.order.toDouble(),
-            (e.targetSets * e.targetReps * (e.suggestedWeight ?? 20) / 50).clamp(1, 40),
+            (e.targetSets * e.targetReps * (e.suggestedWeight ?? 20) / 50)
+                .clamp(1, 40),
           ),
         )
         .toList();
@@ -1026,7 +1122,8 @@ class _VolumeInsight extends StatelessWidget {
                   show: true,
                   drawVerticalLine: false,
                   getDrawingHorizontalLine: (_) => FlLine(
-                    color: AppColors.resolveBorder(context).withValues(alpha: 0.25),
+                    color: AppColors.resolveBorder(context)
+                        .withValues(alpha: 0.25),
                     strokeWidth: 0.6,
                   ),
                 ),
@@ -1064,7 +1161,8 @@ class _PrRecordsStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final prs = exercises.where((e) => e.lastWeightUsed != null).take(4).toList();
+    final prs =
+        exercises.where((e) => e.lastWeightUsed != null).take(4).toList();
     if (prs.isEmpty) {
       return GlassCard(
         radius: 26,
@@ -1088,7 +1186,8 @@ class _PrRecordsStrip extends StatelessWidget {
               padding: const EdgeInsets.all(AppSpacing.md),
               child: Row(
                 children: [
-                  const Icon(CupertinoIcons.time, color: AppColors.gold, size: 18),
+                  const Icon(CupertinoIcons.time,
+                      color: AppColors.gold, size: 18),
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
                     child: Text(
@@ -1100,7 +1199,8 @@ class _PrRecordsStrip extends StatelessWidget {
                   ),
                   Text(
                     '${e.lastWeightUsed} kg',
-                    style: FitnessText.metric(context, size: 16).copyWith(color: AppColors.neonCyan),
+                    style: FitnessText.metric(context, size: 16)
+                        .copyWith(color: AppColors.neonCyan),
                   ),
                 ],
               ),

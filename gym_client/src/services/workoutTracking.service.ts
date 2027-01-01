@@ -11,6 +11,7 @@ import type {
   WorkoutSessionDetail,
   WorkoutSessionExercise,
 } from '../types/workoutTracking'
+import type { MemberCycleProgressReport } from '../types/memberCycleProgress'
 
 const base = '/workout'
 
@@ -67,6 +68,20 @@ export const workoutTrackingService = {
       status?: string
     },
   ) => api.get<MemberWorkoutHistoryPage>(`${base}/users/${userId}/history`, { params }),
+
+  cycleProgress: (userId: number, utcOffsetMinutes: number) =>
+    api.get<MemberCycleProgressReport>(`${base}/users/${userId}/cycle-progress`, {
+      params: { utcOffsetMinutes },
+    }),
+
+  completeCheckpoint: (
+    userId: number,
+    id: number,
+    payload: { bodyMetricsLogId?: number; photoSetKey?: string; notes?: string },
+  ) => api.post(`${base}/users/${userId}/checkpoints/${id}/complete`, payload).then((r) => r.data),
+
+  skipCheckpoint: (userId: number, id: number, payload: { reason?: string }) =>
+    api.post(`${base}/users/${userId}/checkpoints/${id}/skip`, payload).then((r) => r.data),
 
   sessionDetail: (sessionId: number) =>
     api.get<WorkoutSessionDetail>(`${base}/session/${sessionId}/detail`),

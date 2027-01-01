@@ -2,7 +2,7 @@
 
 Central folder for **product flows**, **identity/RBAC architecture**, **reuse rules**, and **implementation notes**. Use this before adding features so work extends existing patterns instead of duplicating logic.
 
-**Last updated:** 2026-10-04
+**Last updated:** 2027-01-01
 
 ---
 
@@ -31,6 +31,7 @@ Headings in [APPLICATION_FLOWS.md](./APPLICATION_FLOWS.md) are **not strictly se
 | 4 | Frontend dashboard routes (members/trainers) |
 | 5 | Create gym member |
 | **5a** | **Member onboarding checklist** (Profile → Membership → Payment → Coach → Workout → Diet) |
+| **5g** | **Returning member guide** (continue, admin restart, or existing assign flow) |
 | **5b** | **CSV member import** (server preview) |
 | 6 | Create / link trainer |
 | 7 | Assign member to coach |
@@ -52,8 +53,9 @@ Headings in [APPLICATION_FLOWS.md](./APPLICATION_FLOWS.md) are **not strictly se
 | **12d** | **Web sidebar sections** (Overview … Settings; Plan → Assign → Monitor → Review) |
 | **12e** | **Dashboard daily work** (“Today’s work”) |
 | **12f** | **Operations & retail overdue / low stock** |
+| **12g** | **Inactivity follow-up** (7 / 14 / 30 days, notes, no messages) |
 | 13 | Device management & session security |
-| 14 (live workout) | Member execution tracking |
+| 14 (live workout) | Member execution tracking, including **cycle progress** |
 | 14b–14c | Personal plans audit; categories / warmups / stretches |
 | **14d** | **Web training journey** |
 | 14 (improvement backlog) | Cross-cutting open refactors |

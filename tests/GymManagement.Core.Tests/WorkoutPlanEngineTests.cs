@@ -202,4 +202,42 @@ public sealed class WorkoutPlanEngineTests
         Assert.Equal(WorkoutPlanTemplateModes.Legacy, resolved.TemplateMode);
         Assert.Equal(5, resolved.PlanDay?.Id);
     }
+
+    [Fact]
+    public void Future_program_start_is_not_clamped_to_day_1()
+    {
+        var plan = Plan(WorkoutPlanTemplateModes.Advanced, 60, 2);
+        var week = new WorkoutPlanWeek { Id = 10, WeekNumber = 1 };
+        var monday = new WorkoutPlanDay { Id = 100, WorkoutPlanWeekId = 10, DayNumber = 1, Name = "Chest" };
+        var exercise = new WorkoutPlanExercise
+        {
+            Id = 1,
+            WorkoutPlanDayId = 100,
+            ExerciseId = 5,
+            Sets = 3,
+            Reps = 10,
+            Order = 1,
+        };
+        var asOf = new DateTime(2026, 6, 8, 12, 0, 0, DateTimeKind.Utc);
+
+        Assert.Equal(1, _engine.CalculateProgramDay(plan, asOf, asOf, 0));
+        Assert.Equal(0, _engine.CalculateProgramDay(plan, asOf.AddDays(3), asOf, 0));
+
+        var resolved = _engine.ResolveToday(new WorkoutPlanScheduleContext
+        {
+            Plan = plan,
+            Weeks = new[] { week },
+            Days = new[] { monday },
+            Exercises = new[] { exercise },
+            ProgramStartDate = asOf.AddDays(3),
+            AsOfUtc = asOf,
+            UtcOffsetMinutes = 0,
+        });
+
+        Assert.Equal(0, resolved.CurrentProgramDay);
+        Assert.Equal(0, resolved.CurrentProgramWeek);
+        Assert.Equal(0, resolved.ResolvedTemplateWeekNumber);
+        Assert.Null(resolved.PlanDay);
+        Assert.Empty(resolved.Exercises);
+    }
 }

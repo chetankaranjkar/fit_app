@@ -1,7 +1,7 @@
 import '../../models/me_models.dart';
 
 /// Chart / summary window. Attendance calendar from `/me/attendance` is last-30 only.
-enum ProgressDateRange { days30, days90, all }
+enum ProgressDateRange { days30, days60, days90, days180, all, custom }
 
 class WeightPoint {
   const WeightPoint({required this.loggedAt, required this.kg});
@@ -41,14 +41,30 @@ class ProgressInsights {
     switch (range) {
       case ProgressDateRange.days30:
         return now.subtract(const Duration(days: 30));
+      case ProgressDateRange.days60:
+        return now.subtract(const Duration(days: 60));
       case ProgressDateRange.days90:
         return now.subtract(const Duration(days: 90));
+      case ProgressDateRange.days180:
+        return now.subtract(const Duration(days: 180));
       case ProgressDateRange.all:
+      case ProgressDateRange.custom:
         return null;
     }
   }
 
-  static bool inRange(DateTime at, ProgressDateRange range, DateTime now) {
+  static bool inRange(
+    DateTime at,
+    ProgressDateRange range,
+    DateTime now, {
+    DateTime? customFrom,
+    DateTime? customTo,
+  }) {
+    if (range == ProgressDateRange.custom) {
+      if (customFrom != null && at.isBefore(customFrom)) return false;
+      if (customTo != null && at.isAfter(customTo)) return false;
+      return true;
+    }
     final start = rangeStart(range, now);
     if (start == null) return true;
     return !at.isBefore(start);
@@ -58,9 +74,13 @@ class ProgressInsights {
     Iterable<T> items,
     DateTime Function(T) dateOf,
     ProgressDateRange range,
-    DateTime now,
-  ) {
-    return items.where((e) => inRange(dateOf(e), range, now)).toList();
+    DateTime now, {
+    DateTime? customFrom,
+    DateTime? customTo,
+  }) {
+    return items
+        .where((e) => inRange(dateOf(e), range, now, customFrom: customFrom, customTo: customTo))
+        .toList();
   }
 
   /// A filtered page is not the full history when the server says more rows exist.

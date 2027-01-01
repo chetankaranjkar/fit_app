@@ -202,7 +202,7 @@ Remaining **product** work (implemented items are in [Implemented (evidence)](#i
 | ID | Task | Status |
 |----|------|--------|
 | 4.1 | Member diet endpoints | **Implemented** — `GET /api/me/diet-plan`. |
-| 4.2 | Member log body metrics | **Implemented** — `POST /api/me/body-metrics`. |
+| 4.2 | Member log body metrics | **Implemented** — `POST /api/me/body-metrics` plus full assessment, corrections, and left/right fields. Migration `20270101120000_ExtendBodyMetricsLogs` is not applied to shared databases from this change. |
 | 4.3 | Workout plans pagination | **Open** — `GET /api/me/workout-plans` has no `pageSize` in `MeController`. |
 | 4.4 | Exercise API DB name | **Ops / deploy env** — `deploy/.env` not committed. Example files exist. Live alignment: **unknown**. |
 | 4.5 | Notifications mark read | **Implemented** — `POST /api/me/notifications/{id}/read` (not PATCH). Mobile + member web. |
@@ -247,7 +247,10 @@ Remaining **product** work (implemented items are in [Implemented (evidence)](#i
 | 6.2 | Pull-to-refresh all tabs | **Open / unverified** — sync helpers exist; Home is not using `RefreshIndicator` in `home_screen.dart`. |
 | 6.3 | Profile edit | **Implemented** — `profile_edit_sheet.dart`. |
 | 6.4 | Workout history | **Implemented** — `GET /api/me/workout-sessions`. |
-| 6.5 | Body metrics charts | **Partial** — metrics APIs + Progress tab exist; chart quality not separately tested. |
+| 6.5 | Body metrics charts | **Implemented** — transformation workspace on member Progress, staff/trainer profile, and Flutter Progress. Recorded-only trends; not separately released. |
+| 6.10 | Transformation photos and checkpoints | **Implemented** in source — private photo sets, matching-angle comparison, and workout-cycle checkpoints. **Tested:** `ProgressPhotoAngleRulesTests`, `MemberWorkoutCheckpointRulesTests`, `progress_photo_angle_test.dart`. Not separately released. Apply `20270101180000_TransformationPhotosAndCheckpoints` locally before UAT. |
+| 6.11 | Trainer assessments, reminders and transformation reporting | **Implemented** in source — assigned-trainer assessments, self-reported feedback, deduped reminders, printable report, and aggregate analytics. **Tested:** `TransformationPhase4RulesTests`. Not separately released. Apply `20270101220000_TrainerAssessmentsAndReports` locally before UAT. |
+| 6.12 | Smart scale, wearable and body composition integration | **Implemented** in source — Health Connect extension, idempotent `BodyMetricsLogs` import, CSV import, source-aware composition comparison. **Tested:** `BodyMetricsImportRulesTests`, `health_integration_test.dart`. Not configured on a physical wearable in this pass. Not released. Apply `20270102010000_BodyMetricsImportProvenance` locally before UAT. |
 | 6.6 | Post-QR success UX | **Unverified** as complete product UX. |
 | 6.7 | Offline workout sync | **Implemented** in source; **Tested:** `mobile app/test/workout_recovery_test.dart`. Runtime quality still a product concern. |
 | 6.8 | App package name | **Implemented** — `applicationId = "com.pulsefit.member"` (`android/app/build.gradle.kts`). |

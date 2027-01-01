@@ -165,8 +165,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text(DietCopy.assignedDiet.toUpperCase()), findsOneWidget);
-    expect(
-        find.text(DietCopy.plannedDailyTarget.toUpperCase()), findsOneWidget);
+    expect(find.text(DietCopy.plannedDailyTarget), findsOneWidget);
     expect(find.text('kcal assigned'), findsOneWidget);
     expect(find.textContaining('consumed'), findsNothing);
     expect(find.textContaining('Consumed'), findsNothing);

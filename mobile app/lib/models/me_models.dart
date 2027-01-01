@@ -97,6 +97,10 @@ class MeProgressPhoto {
   final double? weightKg;
   final double? bodyFatPercent;
   final String? uploadedByName;
+  final String? photoSetKey;
+  final int? bodyMetricsLogId;
+  final int? memberWorkoutCycleId;
+  final int? memberWorkoutCheckpointId;
 
   const MeProgressPhoto({
     required this.id,
@@ -108,6 +112,10 @@ class MeProgressPhoto {
     this.weightKg,
     this.bodyFatPercent,
     this.uploadedByName,
+    this.photoSetKey,
+    this.bodyMetricsLogId,
+    this.memberWorkoutCycleId,
+    this.memberWorkoutCheckpointId,
   });
 
   factory MeProgressPhoto.fromJson(Map<String, dynamic> json) {
@@ -121,9 +129,57 @@ class MeProgressPhoto {
       weightKg: _double(json['weightKg']),
       bodyFatPercent: _double(json['bodyFatPercent']),
       uploadedByName: json['uploadedByName']?.toString(),
+      photoSetKey: json['photoSetKey']?.toString(),
+      bodyMetricsLogId: _int(json['bodyMetricsLogId']),
+      memberWorkoutCycleId: _int(json['memberWorkoutCycleId']),
+      memberWorkoutCheckpointId: _int(json['memberWorkoutCheckpointId']),
     );
   }
 }
+
+String normalizePhotoAngle(String? value) {
+  final raw = (value ?? '').trim();
+  if (raw.isEmpty) return 'Front';
+  switch (raw.toLowerCase()) {
+    case 'front':
+      return 'Front';
+    case 'leftside':
+    case 'left':
+      return 'LeftSide';
+    case 'rightside':
+    case 'right':
+      return 'RightSide';
+    case 'back':
+      return 'Back';
+    case 'side':
+      return 'Side';
+    case 'fullbody':
+      return 'FullBody';
+    default:
+      return raw;
+  }
+}
+
+String photoAngleLabel(String? value) {
+  switch (normalizePhotoAngle(value)) {
+    case 'Front':
+      return 'Front';
+    case 'LeftSide':
+      return 'Left side';
+    case 'RightSide':
+      return 'Right side';
+    case 'Back':
+      return 'Back';
+    case 'Side':
+      return 'Side';
+    case 'FullBody':
+      return 'Full body';
+    default:
+      return value?.trim().isNotEmpty == true ? value!.trim() : 'Front';
+  }
+}
+
+bool samePhotoAngle(String? left, String? right) => normalizePhotoAngle(left) == normalizePhotoAngle(right);
 
 class MeMembership {
   final int id;
@@ -245,6 +301,34 @@ class MeBodyMetricLog {
   final num? muscleMass;
   final num? bmi;
   final String? notes;
+  final num? skeletalMuscleMassKg;
+  final num? fatFreeMassKg;
+  final num? visceralFatValue;
+  final String? visceralFatUnit;
+  final num? neckCm;
+  final num? shouldersCm;
+  final num? chestCm;
+  final num? waistCm;
+  final num? hipsCm;
+  final num? bicepsCm;
+  final num? leftBicepsCm;
+  final num? rightBicepsCm;
+  final num? forearmsCm;
+  final num? leftForearmCm;
+  final num? rightForearmCm;
+  final num? thighsCm;
+  final num? leftThighCm;
+  final num? rightThighCm;
+  final num? calvesCm;
+  final num? leftCalfCm;
+  final num? rightCalfCm;
+  final String? measurementSource;
+  final String? deviceName;
+  final String? measurementNotes;
+  final String? sourceRecordId;
+  final String? originalUnit;
+  final String? measurementType;
+  final DateTime? importedAt;
 
   const MeBodyMetricLog({
     required this.id,
@@ -255,6 +339,34 @@ class MeBodyMetricLog {
     this.muscleMass,
     this.bmi,
     this.notes,
+    this.skeletalMuscleMassKg,
+    this.fatFreeMassKg,
+    this.visceralFatValue,
+    this.visceralFatUnit,
+    this.neckCm,
+    this.shouldersCm,
+    this.chestCm,
+    this.waistCm,
+    this.hipsCm,
+    this.bicepsCm,
+    this.leftBicepsCm,
+    this.rightBicepsCm,
+    this.forearmsCm,
+    this.leftForearmCm,
+    this.rightForearmCm,
+    this.thighsCm,
+    this.leftThighCm,
+    this.rightThighCm,
+    this.calvesCm,
+    this.leftCalfCm,
+    this.rightCalfCm,
+    this.measurementSource,
+    this.deviceName,
+    this.measurementNotes,
+    this.sourceRecordId,
+    this.originalUnit,
+    this.measurementType,
+    this.importedAt,
   });
 
   factory MeBodyMetricLog.fromJson(Map<String, dynamic> json) => MeBodyMetricLog(
@@ -266,6 +378,34 @@ class MeBodyMetricLog {
         muscleMass: json['muscleMass'] is num ? json['muscleMass'] as num : null,
         bmi: json['bmi'] is num ? json['bmi'] as num : null,
         notes: json['notes']?.toString(),
+        skeletalMuscleMassKg: _double(json['skeletalMuscleMassKg']),
+        fatFreeMassKg: _double(json['fatFreeMassKg']),
+        visceralFatValue: _double(json['visceralFatValue']),
+        visceralFatUnit: json['visceralFatUnit']?.toString(),
+        neckCm: _double(json['neckCm']),
+        shouldersCm: _double(json['shouldersCm']),
+        chestCm: _double(json['chestCm']),
+        waistCm: _double(json['waistCm']),
+        hipsCm: _double(json['hipsCm']),
+        bicepsCm: _double(json['bicepsCm']),
+        leftBicepsCm: _double(json['leftBicepsCm']),
+        rightBicepsCm: _double(json['rightBicepsCm']),
+        forearmsCm: _double(json['forearmsCm']),
+        leftForearmCm: _double(json['leftForearmCm']),
+        rightForearmCm: _double(json['rightForearmCm']),
+        thighsCm: _double(json['thighsCm']),
+        leftThighCm: _double(json['leftThighCm']),
+        rightThighCm: _double(json['rightThighCm']),
+        calvesCm: _double(json['calvesCm']),
+        leftCalfCm: _double(json['leftCalfCm']),
+        rightCalfCm: _double(json['rightCalfCm']),
+        measurementSource: json['measurementSource']?.toString(),
+        deviceName: json['deviceName']?.toString(),
+        measurementNotes: json['measurementNotes']?.toString(),
+        sourceRecordId: json['sourceRecordId']?.toString(),
+        originalUnit: json['originalUnit']?.toString(),
+        measurementType: json['measurementType']?.toString(),
+        importedAt: _dt(json['importedAt']),
       );
 }
 

@@ -28,7 +28,8 @@ class SwipeToCompleteSetWidget extends StatefulWidget {
   final Future<void> Function() onCompleteSwipe;
 
   @override
-  State<SwipeToCompleteSetWidget> createState() => _SwipeToCompleteSetWidgetState();
+  State<SwipeToCompleteSetWidget> createState() =>
+      _SwipeToCompleteSetWidgetState();
 }
 
 class _SwipeToCompleteSetWidgetState extends State<SwipeToCompleteSetWidget>
@@ -42,7 +43,8 @@ class _SwipeToCompleteSetWidgetState extends State<SwipeToCompleteSetWidget>
   @override
   void initState() {
     super.initState();
-    _successController = AnimationController(vsync: this, duration: const Duration(milliseconds: 520));
+    _successController = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 520));
     if (widget.isCompleted) {
       _state = SwipeToCompleteState.completed;
       _successController.value = 1;
@@ -52,6 +54,11 @@ class _SwipeToCompleteSetWidgetState extends State<SwipeToCompleteSetWidget>
   @override
   void didUpdateWidget(covariant SwipeToCompleteSetWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!widget.isCompleted && oldWidget.isCompleted) {
+      _state = SwipeToCompleteState.idle;
+      _dragProgress = 0;
+      _successController.reset();
+    }
     if (widget.isCompleted && _state != SwipeToCompleteState.completed) {
       _state = SwipeToCompleteState.completed;
       _successController.forward(from: 0);
@@ -59,7 +66,9 @@ class _SwipeToCompleteSetWidgetState extends State<SwipeToCompleteSetWidget>
     if (widget.isLoading && _state != SwipeToCompleteState.loading) {
       setState(() => _state = SwipeToCompleteState.loading);
     }
-    if (!widget.isLoading && _state == SwipeToCompleteState.loading && !widget.isCompleted) {
+    if (!widget.isLoading &&
+        _state == SwipeToCompleteState.loading &&
+        !widget.isCompleted) {
       setState(() => _state = SwipeToCompleteState.idle);
     }
   }
@@ -71,7 +80,12 @@ class _SwipeToCompleteSetWidgetState extends State<SwipeToCompleteSetWidget>
   }
 
   Future<void> _finishSwipe() async {
-    if (!widget.enabled || widget.isCompleted || widget.isLoading) return;
+    if (!widget.enabled ||
+        widget.isCompleted ||
+        widget.isLoading ||
+        _state == SwipeToCompleteState.loading) {
+      return;
+    }
 
     if (widget.validationError != null) {
       HapticFeedback.heavyImpact();
@@ -90,6 +104,14 @@ class _SwipeToCompleteSetWidgetState extends State<SwipeToCompleteSetWidget>
     try {
       await widget.onCompleteSwipe();
       if (!mounted) return;
+      // Completion belongs to the saved row supplied by the parent.
+      if (!widget.isCompleted) {
+        setState(() {
+          _state = SwipeToCompleteState.idle;
+          _dragProgress = 0;
+        });
+        return;
+      }
       HapticFeedback.mediumImpact();
       await _successController.forward(from: 0);
       if (!mounted) return;
@@ -105,7 +127,12 @@ class _SwipeToCompleteSetWidgetState extends State<SwipeToCompleteSetWidget>
   }
 
   void _onDragUpdate(DragUpdateDetails details, double trackWidth) {
-    if (!widget.enabled || widget.isCompleted || widget.isLoading) return;
+    if (!widget.enabled ||
+        widget.isCompleted ||
+        widget.isLoading ||
+        _state == SwipeToCompleteState.loading) {
+      return;
+    }
     final delta = details.delta.dx / (trackWidth * 0.85);
     setState(() {
       _dragProgress = (_dragProgress + delta).clamp(0.0, 1.0);
@@ -117,14 +144,21 @@ class _SwipeToCompleteSetWidgetState extends State<SwipeToCompleteSetWidget>
   }
 
   void _onDragEnd(DragEndDetails details) {
-    if (!widget.enabled || widget.isCompleted || widget.isLoading) return;
+    if (!widget.enabled ||
+        widget.isCompleted ||
+        widget.isLoading ||
+        _state == SwipeToCompleteState.loading) {
+      return;
+    }
     if (_dragProgress >= _completeThreshold) {
       unawaited(_finishSwipe());
       return;
     }
     setState(() {
       _dragProgress = 0;
-      _state = widget.validationError != null ? SwipeToCompleteState.error : SwipeToCompleteState.idle;
+      _state = widget.validationError != null
+          ? SwipeToCompleteState.error
+          : SwipeToCompleteState.idle;
     });
   }
 
@@ -134,8 +168,10 @@ class _SwipeToCompleteSetWidgetState extends State<SwipeToCompleteSetWidget>
       return _CompletedTrack(success: _successController);
     }
 
-    final isError = _state == SwipeToCompleteState.error || widget.validationError != null;
-    final showProgressHint = _dragProgress >= 0.35 && _dragProgress < _completeThreshold;
+    final isError =
+        _state == SwipeToCompleteState.error || widget.validationError != null;
+    final showProgressHint =
+        _dragProgress >= 0.35 && _dragProgress < _completeThreshold;
     final label = widget.isLoading
         ? 'Saving set…'
         : showProgressHint
@@ -173,11 +209,13 @@ class _SwipeToCompleteSetWidgetState extends State<SwipeToCompleteSetWidget>
                   border: Border.all(
                     color: isError
                         ? AppColors.danger.withValues(alpha: 0.55)
-                        : AppColors.accent.withValues(alpha: 0.25 + _dragProgress * 0.35),
+                        : AppColors.accent
+                            .withValues(alpha: 0.25 + _dragProgress * 0.35),
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: AppColors.accent.withValues(alpha: 0.08 + _dragProgress * 0.12),
+                      color: AppColors.accent
+                          .withValues(alpha: 0.08 + _dragProgress * 0.12),
                       blurRadius: 16,
                       offset: const Offset(0, 6),
                     ),
@@ -243,11 +281,13 @@ class _SwipeToCompleteSetWidgetState extends State<SwipeToCompleteSetWidget>
                         ),
                         child: widget.isLoading
                             ? const Center(
-                                child: CupertinoActivityIndicator(radius: 9, color: CupertinoColors.white),
+                                child: CupertinoActivityIndicator(
+                                    radius: 9, color: CupertinoColors.white),
                               )
                             : Icon(
                                 CupertinoIcons.arrow_right,
-                                color: CupertinoColors.white.withValues(alpha: 0.95),
+                                color: CupertinoColors.white
+                                    .withValues(alpha: 0.95),
                                 size: 20,
                               ),
                       ),
@@ -289,11 +329,10 @@ class _CompletedTrack extends StatelessWidget {
                 shape: BoxShape.circle,
                 color: AppColors.success,
               ),
-              child: const Icon(CupertinoIcons.checkmark, color: CupertinoColors.black, size: 16),
+              child: const Icon(CupertinoIcons.checkmark,
+                  color: CupertinoColors.black, size: 16),
             ),
-          )
-              .animate(controller: success)
-              .fadeIn(duration: 220.ms),
+          ).animate(controller: success).fadeIn(duration: 220.ms),
           const SizedBox(width: 10),
           Text(
             'Set completed',

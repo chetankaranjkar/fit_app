@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using GymManagement.API.Attributes;
 using GymManagement.API.Services;
 using GymManagement.Core.Authorization;
+using GymManagement.Core.Services;
 using GymManagement.Infrastructure.Data;
 
 namespace GymManagement.API.Controllers
@@ -15,16 +16,22 @@ namespace GymManagement.API.Controllers
     {
         private readonly ILogger<FileUploadController> _logger;
         private readonly WebRootImageStorage _storage;
+        private readonly IProgressPhotoStorage _progressPhotos;
+        private readonly IMemberSensitiveAccessService _access;
         private readonly ApplicationDbContext _db;
         private const long ProfileMaxBytes = 5 * 1024 * 1024;
         private const long BodyImageMaxBytes = 10 * 1024 * 1024;
 
         public FileUploadController(
             WebRootImageStorage storage,
+            IProgressPhotoStorage progressPhotos,
+            IMemberSensitiveAccessService access,
             ApplicationDbContext db,
             ILogger<FileUploadController> logger)
         {
             _storage = storage;
+            _progressPhotos = progressPhotos;
+            _access = access;
             _db = db;
             _logger = logger;
         }
@@ -101,28 +108,35 @@ namespace GymManagement.API.Controllers
         }
 
         [HttpPost("body/user/{userId}")]
-        [HasPermission(PermissionCodes.UsersAccess)]
+        [HasAnyPermission(PermissionCodes.UsersAccess, PermissionCodes.TrainerAccess)]
         public async Task<ActionResult<string>> UploadUserBodyImage(int userId, IFormFile file, [FromForm] string imageType = "FullBody", [FromForm] string? notes = null, CancellationToken cancellationToken = default)
         {
+            if (!await _access.CanAccessMemberAsync(userId, cancellationToken))
+                return Forbid();
+            if (file == null || file.Length == 0)
+                return BadRequest("No file uploaded. Use multipart form field named 'file'.");
+
             try
             {
                 var sanitizedType = SanitizeSegment(imageType);
-                var (imageUrl, _) = await _storage.SaveAsync(
-                    file,
-                    Path.Combine("uploads", "body", "users").Replace('\\', '/'),
+                await using var stream = file.OpenReadStream();
+                var imageUrl = await _progressPhotos.SaveAsync(
+                    stream,
+                    file.FileName,
+                    file.ContentType,
+                    file.Length,
+                    userId,
                     BodyImageMaxBytes,
-                    prefixToCleanup: null,
-                    namePrefix: $"body_{userId}_{sanitizedType}_",
-                    cancellationToken: cancellationToken);
+                    cancellationToken);
                 return Ok(new { imageUrl, imageType, notes });
             }
             catch (InvalidOperationException ex)
             {
                 return BadRequest(ex.Message);
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                _logger.LogError(ex, "Error uploading user body image");
+                _logger.LogError("Error uploading a progress photo for user {UserId}", userId);
                 return StatusCode(500, "Error uploading file");
             }
         }

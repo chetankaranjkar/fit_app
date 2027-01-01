@@ -20,6 +20,7 @@ namespace GymManagement.Core.DTOs
         public bool IsPublic { get; set; }
         public string? Goal { get; set; }
         public int DurationDays { get; set; }
+        public string? CheckpointDays { get; set; }
         public int WorkoutsPerWeek { get; set; }
         public string? Thumbnail { get; set; }
         public int? EstimatedCaloriesBurn { get; set; }
@@ -101,6 +102,7 @@ namespace GymManagement.Core.DTOs
         public bool IsPublic { get; set; } = false;
         public string? Goal { get; set; }
         public int DurationDays { get; set; } = 30;
+        public string? CheckpointDays { get; set; }
         public int WorkoutsPerWeek { get; set; } = 3;
         public string? Thumbnail { get; set; }
         public int? EstimatedCaloriesBurn { get; set; }
@@ -139,6 +141,8 @@ namespace GymManagement.Core.DTOs
         public int? WorkoutCategoryId { get; set; }
         public bool? UseDefaultWarmups { get; set; }
         public bool? UseDefaultStretches { get; set; }
+        /// <summary>When set, the save is rejected if the plan version has already changed.</summary>
+        public int? ExpectedVersion { get; set; }
     }
 
     public class ProgramWeekWriteDto
@@ -157,9 +161,12 @@ namespace GymManagement.Core.DTOs
         public string? Notes { get; set; }
         public bool IsRestDay { get; set; }
         public int OrderIndex { get; set; }
-        public List<ProgramExerciseWriteDto> Exercises { get; set; } = new();
-        public List<PlanWarmupWriteDto> Warmups { get; set; } = new();
-        public List<PlanStretchWriteDto> Stretches { get; set; } = new();
+        /// <summary>Null keeps the saved day exercises. An empty list clears them.</summary>
+        public List<ProgramExerciseWriteDto>? Exercises { get; set; }
+        /// <summary>Null keeps the saved day warmups. An empty list clears them.</summary>
+        public List<PlanWarmupWriteDto>? Warmups { get; set; }
+        /// <summary>Null keeps the saved day stretches. An empty list clears them.</summary>
+        public List<PlanStretchWriteDto>? Stretches { get; set; }
     }
 
     public class ProgramExerciseWriteDto

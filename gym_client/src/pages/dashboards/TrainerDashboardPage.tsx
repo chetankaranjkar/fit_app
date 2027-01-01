@@ -16,6 +16,7 @@ import type { UserScheduleDto } from '../../types/userSchedule'
 import { formatTrainingScheduleLabel } from '../../lib/memberTrainingSchedule'
 import { workoutTrackingService } from '../../services/workoutTracking.service'
 import { TrainerTodayPanel } from '../../components/dashboard/trainer/TrainerTodayPanel'
+import { TrainerAssessmentPanel } from '../../components/dashboard/trainer/TrainerAssessmentPanel'
 
 export function TrainerDashboardPage() {
   const { userName } = getDashboardUser()
@@ -107,6 +108,8 @@ export function TrainerDashboardPage() {
           error={todayQuery.error}
           memberWorkouts={memberWorkouts}
         />
+
+        <TrainerAssessmentPanel />
 
         <div className="grid gap-6 lg:grid-cols-3">
           <GlassPanel role="trainer" title="Today's timeline" subtitle="Workout plan schedule" className="lg:col-span-2">

@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import '../../theme/app_a11y.dart';
+import '../../theme/app_theme.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_typography.dart';
 import 'shell_layout_metrics.dart';
@@ -51,13 +52,13 @@ class PremiumBottomNav extends StatelessWidget {
           border:
               Border.all(color: AppColors.resolveBorder(context), width: 0.7),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
         child: Row(
             children: List.generate(_items.length, (index) {
           final item = _items[index];
           final selected = currentIndex == index;
           final color = selected
-              ? AppColors.accent
+              ? AppColors.resolveText(context)
               : AppColors.resolveTextSecondary(context);
           return Expanded(
               child: Semantics(
@@ -72,8 +73,18 @@ class PremiumBottomNav extends StatelessWidget {
                   child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(selected ? item.activeIcon : item.icon,
-                      size: 22, color: color),
+                  AnimatedContainer(
+                      duration: AppA11y.motion(context, AppMotion.fast),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 4),
+                      decoration: BoxDecoration(
+                          color: selected
+                              ? AppColors.accent.withValues(alpha: .14)
+                              : CupertinoColors.transparent,
+                          borderRadius: BorderRadius.circular(20)),
+                      child: Icon(selected ? item.activeIcon : item.icon,
+                          size: 22,
+                          color: selected ? AppColors.accent : color)),
                   const SizedBox(height: 5),
                   Text(item.label,
                       textAlign: TextAlign.center,

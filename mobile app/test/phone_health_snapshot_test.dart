@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:health/health.dart';
 import 'package:pulsefit/features/phone_health/phone_health_provider.dart';
 import 'package:pulsefit/features/phone_health/phone_health_screen.dart';
@@ -10,6 +11,9 @@ import 'package:pulsefit/models/me_models.dart';
 import 'package:pulsefit/providers/me_providers.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  SharedPreferences.setMockInitialValues({});
+
   test('converts pounds to kilograms and ignores unknown units', () {
     final kg = weightKilograms(numericValue: 154.324, unit: HealthDataUnit.POUND);
     expect(kg, closeTo(70, 0.01));
@@ -158,12 +162,14 @@ void main() {
     expect(find.text('Save latest to weigh-ins'), findsOneWidget);
     expect(find.text('Heart rate'), findsOneWidget);
     expect(find.text('No heart rate from the band'), findsOneWidget);
-    expect(find.text('Oxygen level'), findsOneWidget);
-    expect(find.text('No oxygen reading from the band'), findsOneWidget);
+    expect(find.text('Oxygen level'), findsNothing);
+    expect(find.text('Recorded activity'), findsOneWidget);
   });
 
   testWidgets('shows heart rate and oxygen only when wearable readings exist', (tester) async {
     final source = _FakeHealthSource(withVitals: true);
+    await tester.binding.setSurfaceSize(const Size(800, 2400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       TickerMode(
         enabled: false,
@@ -229,4 +235,13 @@ class _FakeHealthSource implements PhoneHealthSource {
 
   @override
   Future<bool> requestReadAccess() async => true;
+
+  @override
+  Future<bool> hasExtendedAccess() async => true;
+
+  @override
+  Future<bool> requestExtendedAccess() async => true;
+
+  @override
+  Future<void> revokeAccess() async {}
 }

@@ -226,7 +226,50 @@ void main() {
           await pumpScreen(tester, route, brightness, large: large);
           expect(tester.takeException(), isNull);
           expect(find.byKey(const ValueKey('nav_2')), findsOneWidget);
+          if (const bool.fromEnvironment('CAPTURE_MOBILE_PREVIEWS') && !large) {
+            final boundary = tester.renderObject<RenderRepaintBoundary>(
+                find.byKey(const Key('preview')));
+            await tester.runAsync(() async {
+              final image = await boundary.toImage(pixelRatio: 2);
+              final bytes =
+                  await image.toByteData(format: ui.ImageByteFormat.png);
+              final dir = Directory('build/redesign-previews');
+              await dir.create(recursive: true);
+              await File(
+                      '${dir.path}/${route.substring(1)}-${brightness.name}.png')
+                  .writeAsBytes(bytes!.buffer.asUint8List());
+              image.dispose();
+            });
+          }
+          if (route == '/home') {
+            final scrollable = find
+                .descendant(
+                    of: find.byType(HomeScreen),
+                    matching: find.byType(Scrollable))
+                .first;
+            await tester.scrollUntilVisible(find.text('Start workout'), 250,
+                scrollable: scrollable);
+            await tester.pumpAndSettle();
+            expect(find.text('Start workout').hitTestable(), findsOneWidget);
+            await tester.scrollUntilVisible(
+                find.byKey(const Key('home-scan-cta')), 250,
+                scrollable: scrollable);
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+            tester.state<ScrollableState>(scrollable).position.jumpTo(0);
+            await tester.pumpAndSettle();
+          }
           if (route == '/workouts') {
+            // Large text can place the feature panel below the editorial heading.
+            // Verify the primary action stays reachable through normal scrolling.
+            await tester.scrollUntilVisible(find.text('Start workout'), 250,
+                scrollable: find
+                    .descendant(
+                        of: find.byType(WorkoutsScreen),
+                        matching: find.byType(Scrollable))
+                    .first);
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
             expect(find.text('Start workout'), findsOneWidget);
             expect(find.text('Bench press'), findsOneWidget);
             expect(find.text('Recovery'), findsNothing);
@@ -255,21 +298,6 @@ void main() {
                 .first;
             tester.state<ScrollableState>(scrollable).position.jumpTo(0);
             await tester.pumpAndSettle();
-          }
-          if (const bool.fromEnvironment('CAPTURE_MOBILE_PREVIEWS') && !large) {
-            final boundary = tester.renderObject<RenderRepaintBoundary>(
-                find.byKey(const Key('preview')));
-            await tester.runAsync(() async {
-              final image = await boundary.toImage(pixelRatio: 2);
-              final bytes =
-                  await image.toByteData(format: ui.ImageByteFormat.png);
-              final dir = Directory('build/redesign-previews');
-              await dir.create(recursive: true);
-              await File(
-                      '${dir.path}/${route.substring(1)}-${brightness.name}.png')
-                  .writeAsBytes(bytes!.buffer.asUint8List());
-              image.dispose();
-            });
           }
           await tester.pumpWidget(const SizedBox());
           await tester.pump();

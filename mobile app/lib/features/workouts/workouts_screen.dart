@@ -10,6 +10,7 @@ import '../../theme/app_theme.dart';
 import '../../theme/app_typography.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/glass_card.dart';
+import '../../widgets/athletic_artwork.dart';
 import '../../widgets/premium_background.dart';
 import '../../widgets/skeleton_shimmer.dart';
 import '../home/home_today_actions.dart';
@@ -43,8 +44,12 @@ class WorkoutsScreen extends ConsumerWidget {
               physics: const BouncingScrollPhysics(
                   parent: AlwaysScrollableScrollPhysics()),
               slivers: [
-                const CupertinoSliverNavigationBar(
-                    largeTitle: Text('Workouts'), border: null),
+                const SliverToBoxAdapter(
+                    child: Padding(
+                  padding: EdgeInsets.fromLTRB(20, 20, 20, 24),
+                  child: EditorialHeading(
+                      label: 'Training', title: 'Stronger by\npractice.'),
+                )),
                 CupertinoSliverRefreshControl(onRefresh: () => _refresh(ref)),
                 SliverPadding(
                   padding: ShellLayoutMetrics.scrollPadding(context),
@@ -77,10 +82,6 @@ class _AssignedTraining extends ConsumerWidget {
     final featured = action?.plan;
     final others = plans.where((p) => p.id != featured?.id).toList();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('Your assigned training',
-          style: AppType.subhead
-              .copyWith(color: AppColors.resolveTextSecondary(context))),
-      const SizedBox(height: AppSpacing.lg),
       const TodayWorkoutCard(),
       if (featured != null) ...[
         const SizedBox(height: AppSpacing.xxl),
@@ -165,32 +166,48 @@ class _TodayExercises extends ConsumerWidget {
                   style: AppType.headline
                       .copyWith(color: AppColors.resolveText(context))),
               const SizedBox(height: AppSpacing.md),
-              for (final exercise in exercises)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                  child: GlassCard(
-                      child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                        const Icon(CupertinoIcons.sportscourt,
-                            color: AppColors.accent, size: 22),
-                        const SizedBox(width: AppSpacing.md),
-                        Expanded(
-                            child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                              Text(exercise.exerciseName,
-                                  style: AppType.headline.copyWith(
-                                      color: AppColors.resolveText(context))),
-                              const SizedBox(height: 4),
-                              Text(
-                                  '${exercise.targetSets} sets × ${exercise.targetReps} reps',
-                                  style: AppType.subhead.copyWith(
-                                      color: AppColors.resolveTextSecondary(
-                                          context))),
+              GlassCard(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+                child: Column(children: [
+                  for (var i = 0; i < exercises.length; i++) ...[
+                    if (i > 0)
+                      Container(
+                          height: .7, color: AppColors.resolveBorder(context)),
+                    Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 18),
+                        child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              SizedBox(
+                                  width: 36,
+                                  child: Text('${i + 1}'.padLeft(2, '0'),
+                                      style: AppType.title3.copyWith(
+                                          color: AppColors.resolveTextSecondary(
+                                              context),
+                                          fontWeight: FontWeight.w400))),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                  child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                    Text(exercises[i].exerciseName,
+                                        style: AppType.headline.copyWith(
+                                            color: AppColors.resolveText(
+                                                context))),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                        '${exercises[i].targetSets} sets × ${exercises[i].targetReps} reps',
+                                        style: AppType.footnote.copyWith(
+                                            color:
+                                                AppColors.resolveTextSecondary(
+                                                    context))),
+                                  ])),
                             ])),
-                      ])),
-                ),
+                  ],
+                ]),
+              ),
             ]);
       },
     );

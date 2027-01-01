@@ -8,9 +8,13 @@ Companion to [APPLICATION_FLOWS.md](./APPLICATION_FLOWS.md). Check this **before
 
 1. **One provisioning path** for users, roles, and profiles → `UserProvisioningService`.
 2. **One assignment path** for member ↔ coach → `UserInstructorService`.
-3. **One photo upload UX** → `ProfilePhotoEditor` + `fileUploadService.uploadUserProfileImage`.
+3. **One photo upload UX** → `ProfilePhotoEditor` + `fileUploadService.uploadUserProfileImage`. Progress photos use `IProgressPhotoStorage` and signed `/api/media/progress-photos/{id}` URLs, not public `/uploads/body` paths.
 4. **Identity on `Users` only** — no `TrainerName` / `MemberName` columns.
 5. **Prefer extending** existing service + React Query keys over new parallel state (e.g. avoid new Zustand mock stores for production paths).
+6. **One body-measurement form** → `BodyMeasurementForm` for staff and member web entry. Persist history on `BodyMetricsLogs` only; do not add a second measurement table.
+7. **One transformation workspace** → `TransformationWorkspace` and `transformationAnalytics` on web, and the Flutter Progress workspace, over the same logs and cycle-progress report. Progress photos stay on `UserBodyImages` and `ProgressPhotoWorkspace`; do not add a second photo table or a parallel progress tracker.
+8. **Trainer assessments and transformation reports** stay on `TrainerMemberAssessments`, `MemberSelfReports`, and the existing QuestPDF/notification paths. Do not add a second assessment or report table.
+9. **Health Connect and scale imports** extend `phone_health_source.dart` and `BodyMetricsService`. Do not add a second measurement table or a manufacturer SDK unless an official supported API is actually available.
 
 ---
 
@@ -91,3 +95,5 @@ Companion to [APPLICATION_FLOWS.md](./APPLICATION_FLOWS.md). Check this **before
 - Home and Workouts share `TodayWorkoutCard` / `todayWorkoutActionProvider` (`mobile app/lib/features/home/home_today_actions.dart`), the Home action resolver, and `TodayWorkoutGate`. Reuse them for Start/Resume/Completed/Rest states rather than deriving new session state in a decorative widget.
 - Use `AppColors`, `AppType` / `FitnessText`, `AppButton` and `GlassCard` for neutral, theme-aware surfaces and primary actions. `GlassCard` now renders a solid surface; do not introduce per-card backdrop blurs.
 - Shell content padding and tab-bar height must use `ShellLayoutMetrics` together so large text and system insets keep the last list item reachable.
+
+- `EditorialHeading` and `AthleticArtwork` (`mobile app/lib/widgets/athletic_artwork.dart`) share the mobile editorial headings and decorative vector track motif. Feature panels use responsive content height; keep decoration outside semantics and preserve contrast in both themes. `AppButtonStyle.contrast` supplies the dark action on light feature panels.

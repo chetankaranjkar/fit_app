@@ -22,7 +22,9 @@ class WorkoutSetCard extends StatefulWidget {
   final TrackedWorkoutSet set;
   final String exerciseName;
   final bool saving;
-  final Future<void> Function(TrackedWorkoutSet set, int reps, double weight) onComplete;
+  final Future<void> Function(TrackedWorkoutSet set, int reps, double weight)
+      onComplete;
+
   /// Weight stays editable. Swipe stays hidden until the previous set is saved.
   final String? lockedReason;
 
@@ -38,8 +40,10 @@ class _WorkoutSetCardState extends State<WorkoutSetCard> {
   @override
   void initState() {
     super.initState();
-    _weight = TextEditingController(text: _fmt(widget.set.actualWeight ?? widget.set.targetWeight));
-    _reps = TextEditingController(text: '${widget.set.actualReps ?? widget.set.targetReps}');
+    _weight = TextEditingController(
+        text: _fmt(widget.set.actualWeight ?? widget.set.targetWeight));
+    _reps = TextEditingController(
+        text: '${widget.set.actualReps ?? widget.set.targetReps}');
   }
 
   @override
@@ -76,7 +80,8 @@ class _WorkoutSetCardState extends State<WorkoutSetCard> {
 
   void _validateInputs() {
     setState(() {
-      _validationError = SetCompletionValidation.firstError(_reps.text, _weight.text);
+      _validationError =
+          SetCompletionValidation.firstError(_reps.text, _weight.text);
     });
   }
 
@@ -84,7 +89,8 @@ class _WorkoutSetCardState extends State<WorkoutSetCard> {
   Widget build(BuildContext context) {
     final completed = widget.set.isCompleted;
     final completedAt = widget.set.completedAt?.toLocal();
-    final timeLabel = completedAt != null ? DateFormat.jm().format(completedAt) : null;
+    final timeLabel =
+        completedAt != null ? DateFormat.jm().format(completedAt) : null;
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 320),
@@ -108,7 +114,8 @@ class _WorkoutSetCardState extends State<WorkoutSetCard> {
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(999),
                   color: AppColors.accent.withValues(alpha: 0.15),
@@ -125,7 +132,8 @@ class _WorkoutSetCardState extends State<WorkoutSetCard> {
               Expanded(
                 child: Text(
                   'Target: ${_targetLabel()}',
-                  style: AppType.footnote.copyWith(color: AppColors.resolveTextSecondary(context)),
+                  style: AppType.footnote
+                      .copyWith(color: AppColors.resolveTextSecondary(context)),
                 ),
               ),
             ],
@@ -134,7 +142,8 @@ class _WorkoutSetCardState extends State<WorkoutSetCard> {
             const SizedBox(height: AppSpacing.sm),
             Row(
               children: [
-                const Icon(CupertinoIcons.checkmark_seal_fill, size: 16, color: AppColors.success),
+                const Icon(CupertinoIcons.checkmark_seal_fill,
+                    size: 16, color: AppColors.success),
                 const SizedBox(width: 6),
                 Text(
                   'Set completed',
@@ -149,7 +158,8 @@ class _WorkoutSetCardState extends State<WorkoutSetCard> {
               const SizedBox(height: 4),
               Text(
                 'Completed at $timeLabel',
-                style: AppType.caption.copyWith(color: AppColors.resolveTextSecondary(context)),
+                style: AppType.caption
+                    .copyWith(color: AppColors.resolveTextSecondary(context)),
               ),
             ],
             const SizedBox(height: 6),
@@ -179,7 +189,8 @@ class _WorkoutSetCardState extends State<WorkoutSetCard> {
                     label: 'Actual weight (kg)',
                     controller: _weight,
                     enabled: !completed && !widget.saving,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
                     onChanged: (_) => _validateInputs(),
                   ),
                 ),
@@ -189,21 +200,26 @@ class _WorkoutSetCardState extends State<WorkoutSetCard> {
             if (widget.lockedReason != null)
               Text(
                 widget.lockedReason!,
-                style: AppType.caption.copyWith(color: AppColors.resolveTextSecondary(context)),
+                style: AppType.caption
+                    .copyWith(color: AppColors.resolveTextSecondary(context)),
               )
             else
-            SwipeToCompleteSetWidget(
-              enabled: !completed,
-              isLoading: widget.saving,
-              isCompleted: completed,
-              validationError: _validationError,
-              onCompleteSwipe: () async {
-                _validateInputs();
-                final parsed = SetCompletionValidation.parse(_reps.text, _weight.text);
-                if (parsed == null) return;
-                await widget.onComplete(widget.set, parsed.actualReps, parsed.actualWeight);
-              },
-            ),
+              SwipeToCompleteSetWidget(
+                enabled: !completed,
+                isLoading: widget.saving,
+                isCompleted: completed,
+                validationError: _validationError,
+                onCompleteSwipe: () async {
+                  _validateInputs();
+                  final parsed =
+                      SetCompletionValidation.parse(_reps.text, _weight.text);
+                  if (parsed == null) {
+                    throw StateError('Enter valid reps and weight.');
+                  }
+                  await widget.onComplete(
+                      widget.set, parsed.actualReps, parsed.actualWeight);
+                },
+              ),
           ],
         ],
       ),
@@ -233,7 +249,8 @@ class _MetricField extends StatelessWidget {
       children: [
         Text(
           label,
-          style: AppType.caption.copyWith(color: AppColors.resolveTextSecondary(context)),
+          style: AppType.caption
+              .copyWith(color: AppColors.resolveTextSecondary(context)),
         ),
         const SizedBox(height: 6),
         CupertinoTextField(
@@ -245,7 +262,8 @@ class _MetricField extends StatelessWidget {
           decoration: BoxDecoration(
             color: AppColors.surfaceDark.withValues(alpha: 0.75),
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.borderDark.withValues(alpha: 0.6)),
+            border:
+                Border.all(color: AppColors.borderDark.withValues(alpha: 0.6)),
           ),
           style: AppType.body.copyWith(color: AppColors.resolveText(context)),
         ),

@@ -143,3 +143,25 @@ export function canAccessAttendanceNav(): boolean {
 export function canAccessWorkoutMonitoringNav(): boolean {
   return authService.hasAppRole('ADMIN') || authService.canUsersAccess()
 }
+
+/** Per-member workout restart. Only the ADMIN role may call the restart API. */
+export function canRestartMemberWorkout(): boolean {
+  return authService.hasAppRole('ADMIN')
+}
+
+/** Staff inactivity board. Matches GET /api/member-inactivity. */
+export function canViewMemberInactivity(): boolean {
+  return authService.hasAppRole('ADMIN')
+    || authService.hasPermission(NavPermission.viewAttendance)
+    || authService.hasPermission(NavPermission.manageAttendance)
+    || authService.canUsersAccess()
+    || authService.canTrainerAccess()
+}
+
+/** Recording a follow-up note. View-only attendance cannot save one. */
+export function canRecordMemberInactivityFollowUp(): boolean {
+  return authService.hasAppRole('ADMIN')
+    || authService.hasPermission(NavPermission.manageAttendance)
+    || authService.canUsersAccess()
+    || authService.canTrainerAccess()
+}

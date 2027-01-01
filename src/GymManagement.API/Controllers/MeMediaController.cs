@@ -1,5 +1,6 @@
 using GymManagement.API.Services;
 using GymManagement.Core.DTOs;
+using GymManagement.Core.Privacy;
 using GymManagement.Core.Services;
 using GymManagement.Domain.Entities;
 using GymManagement.Infrastructure.Data;
@@ -11,7 +12,7 @@ namespace GymManagement.API.Controllers;
 
 /// <summary>
 /// Authenticated member self-service for profile and progress (transformation) photos.
-/// Files are stored under wwwroot; DB rows use app-relative URLs (e.g. /uploads/...).
+/// Profile photos stay on public uploads. Progress photos are stored privately and returned as short-lived signed URLs.
 /// </summary>
 [ApiController]
 [Route("api/me")]
@@ -24,15 +25,21 @@ public sealed class MeMediaController : ControllerBase
     private readonly ApplicationDbContext _db;
     private readonly WebRootImageStorage _imageStorage;
     private readonly IUserBodyImageService _bodyImages;
+    private readonly IProgressPhotoStorage _progressPhotos;
+    private readonly IProgressPhotoUrlSigner _signer;
 
     public MeMediaController(
         ApplicationDbContext db,
         WebRootImageStorage imageStorage,
-        IUserBodyImageService bodyImages)
+        IUserBodyImageService bodyImages,
+        IProgressPhotoStorage progressPhotos,
+        IProgressPhotoUrlSigner signer)
     {
         _db = db;
         _imageStorage = imageStorage;
         _bodyImages = bodyImages;
+        _progressPhotos = progressPhotos;
+        _signer = signer;
     }
 
     /// <summary>Upload or replace the member's profile picture; persists relative URL on Users.</summary>
@@ -89,6 +96,7 @@ public sealed class MeMediaController : ControllerBase
         if (take > 200) take = 200;
 
         var list = (await _bodyImages.GetUserBodyImagesByUserIdAsync(userId.Value)).Take(take).ToList();
+        _signer.ApplySignedUrls(list);
         return Ok(list);
     }
 
@@ -103,45 +111,79 @@ public sealed class MeMediaController : ControllerBase
         [FromForm] decimal? weightKg = null,
         [FromForm] decimal? bodyFatPercent = null,
         [FromForm] DateTime? imageDate = null,
+        [FromForm] string? photoSetKey = null,
+        [FromForm] int? bodyMetricsLogId = null,
+        [FromForm] int? memberWorkoutCycleId = null,
+        [FromForm] int? memberWorkoutCheckpointId = null,
+        [FromForm] string? clientRequestId = null,
         CancellationToken cancellationToken = default)
     {
         var userId = ResolveUserIdFromClaims();
         if (userId == null) return Unauthorized();
 
-        var sanitizedType = SanitizeSegment(imageType);
+        if (file == null || file.Length == 0)
+            return BadRequest("No file uploaded. Use multipart form field named 'file'.");
+
+        var sanitizedType = ProgressPhotoAngleRules.Normalize(SanitizeSegment(imageType));
+        var duplicate = await _bodyImages.FindDuplicateAsync(userId.Value, clientRequestId, photoSetKey, sanitizedType);
+        if (duplicate != null)
+        {
+            _signer.ApplySignedUrls(new[] { duplicate });
+            return Ok(duplicate);
+        }
+
+        string? storedKey = null;
         try
         {
-            var (imageUrl, _) = await _imageStorage.SaveAsync(
-                file,
-                relativeFolder: Path.Combine("uploads", "body", "users").Replace('\\', '/'),
-                maxBytes: BodyImageMaxBytes,
-                prefixToCleanup: null,
-                namePrefix: $"body_{userId}_{sanitizedType}_",
-                cancellationToken: cancellationToken);
+            await using var stream = file.OpenReadStream();
+            storedKey = await _progressPhotos.SaveAsync(
+                stream,
+                file.FileName,
+                file.ContentType,
+                file.Length,
+                userId.Value,
+                BodyImageMaxBytes,
+                cancellationToken);
 
             var created = await _bodyImages.CreateUserBodyImageAsync(
                 new CreateUserBodyImageDto
                 {
                     UserId = userId.Value,
-                    ImageUrl = imageUrl,
+                    ImageUrl = storedKey,
                     ImageType = sanitizedType,
                     ImageDate = imageDate ?? DateTime.UtcNow,
                     Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim(),
                     WeightKg = weightKg,
                     BodyFatPercent = bodyFatPercent,
+                    PhotoSetKey = photoSetKey,
+                    BodyMetricsLogId = bodyMetricsLogId,
+                    MemberWorkoutCycleId = memberWorkoutCycleId,
+                    MemberWorkoutCheckpointId = memberWorkoutCheckpointId,
+                    ClientRequestId = clientRequestId,
                 },
                 uploadedById: null,
                 uploadedByType: null);
 
+            if (!string.Equals(created.ImageUrl, storedKey, StringComparison.Ordinal)
+                && created.Id > 0)
+            {
+                _progressPhotos.TryDelete(storedKey);
+            }
+
+            _signer.ApplySignedUrls(new[] { created });
             return Ok(created);
         }
         catch (InvalidOperationException ex)
         {
+            if (storedKey != null)
+                _progressPhotos.TryDelete(storedKey);
             return BadRequest(ex.Message);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            return StatusCode(500, $"Error uploading file: {ex.Message}");
+            if (storedKey != null)
+                _progressPhotos.TryDelete(storedKey);
+            return StatusCode(500, "Error uploading file");
         }
     }
 

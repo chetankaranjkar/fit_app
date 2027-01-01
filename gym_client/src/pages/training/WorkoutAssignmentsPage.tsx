@@ -21,10 +21,12 @@ import { trainersService } from '../../services/trainers.service'
 import { TrainingEmptyState } from '../../components/training/TrainingEmptyState'
 import { TrainingJourneyNav } from '../../components/training/TrainingJourneyNav'
 import { getApiErrorMessage } from '../../lib/apiErrors'
+import { canRestartMemberWorkout } from '../../features/auth/navPermissions'
+import { RestartMemberWorkoutDialog } from '../../components/training/RestartMemberWorkoutDialog'
 import { MEMBER_ACTIVE_MEMBERSHIP_REQUIRED } from '../../lib/memberTrainingEligibility'
 import { TrainerHealthAlertPanel } from '../../modules/health-profile/components/TrainerHealthAlertPanel'
 import { healthProfileService } from '../../modules/health-profile/services/healthProfile.service'
-import type { AssignWorkoutPlanDto, ScheduleType, UserScheduleDto } from '../../types/userSchedule'
+import type { AssignWorkoutPlanDto, ScheduleType } from '../../types/userSchedule'
 import type { User } from '../../types/user'
 import type { WorkoutPlan } from '../../types/workoutPlan'
 import type { Trainer } from '../../types/trainer'
@@ -68,6 +70,12 @@ export function WorkoutAssignmentsPage() {
   const [bulkMemberIds, setBulkMemberIds] = useState<number[]>([])
   const [bulkSaving, setBulkSaving] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
+  const [restartTarget, setRestartTarget] = useState<{
+    userId: number
+    planId: number
+    planName: string
+  } | null>(null)
+  const canRestart = canRestartMemberWorkout()
   const [form, setForm] = useState<AssignWorkoutPlanDto>({
     userId: 0,
     trainerId: null,
@@ -186,6 +194,16 @@ export function WorkoutAssignmentsPage() {
       })
       .sort((a, b) => new Date(b.assignedAt).getTime() - new Date(a.assignedAt).getTime())
   }, [memberFilter, schedules, searchQuery])
+
+  const restartableRows = useMemo(() => {
+    const seen = new Set<string>()
+    return filteredSchedules.map((schedule) => {
+      const key = `${schedule.userId}:${schedule.workoutPlanId}`
+      const showRestart = canRestart && schedule.isActive && !seen.has(key)
+      if (showRestart) seen.add(key)
+      return { schedule, showRestart }
+    })
+  }, [canRestart, filteredSchedules])
 
   const stats = useMemo(() => {
     const active = schedules.filter((s) => s.isActive).length
@@ -364,14 +382,14 @@ export function WorkoutAssignmentsPage() {
             )
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[980px] text-left text-sm">
+              <table className="w-full min-w-[1100px] text-left text-sm">
                 <thead>
                   <tr className="border-b border-white/10 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                    <th className="px-6 py-3">Member</th><th className="px-6 py-3">Plan</th><th className="px-6 py-3">Trainer</th><th className="px-6 py-3">Schedule</th><th className="px-6 py-3">Assigned</th><th className="px-6 py-3">Status</th>
+                    <th className="px-6 py-3">Member</th><th className="px-6 py-3">Plan</th><th className="px-6 py-3">Trainer</th><th className="px-6 py-3">Schedule</th><th className="px-6 py-3">Assigned</th><th className="px-6 py-3">Status</th><th className="px-6 py-3">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredSchedules.map((schedule: UserScheduleDto) => (
+                  {restartableRows.map(({ schedule, showRestart }) => (
                     <tr key={schedule.id} className="border-b border-white/5 transition-colors hover:bg-white/[0.03]">
                       <td className="px-6 py-4 font-medium text-white">{schedule.userName}</td>
                       <td className="px-6 py-4 text-slate-300">{schedule.workoutPlanName}</td>
@@ -382,6 +400,26 @@ export function WorkoutAssignmentsPage() {
                         <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${schedule.isActive ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30' : 'bg-white/5 text-slate-300 ring-1 ring-white/10'}`}>
                           {schedule.isActive ? 'Active' : 'History'}
                         </span>
+                      </td>
+                      <td className="px-6 py-4">
+                        {showRestart ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              setRestartTarget({
+                                userId: schedule.userId,
+                                planId: schedule.workoutPlanId,
+                                planName: schedule.workoutPlanName || `Plan #${schedule.workoutPlanId}`,
+                              })
+                            }
+                          >
+                            Restart from Week 1
+                          </Button>
+                        ) : (
+                          <span className="text-slate-500">—</span>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -511,6 +549,15 @@ export function WorkoutAssignmentsPage() {
           </div>
         </form>
       </Modal>
+      {restartTarget ? (
+        <RestartMemberWorkoutDialog
+          open
+          userId={restartTarget.userId}
+          planId={restartTarget.planId}
+          planName={restartTarget.planName}
+          onClose={() => setRestartTarget(null)}
+        />
+      ) : null}
     </DashboardLayout>
   )
 }

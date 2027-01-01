@@ -481,7 +481,7 @@ export function ProgramDetailPage() {
                     weeks={weeks}
                     onWeeksChange={setWeeks}
                     onSave={(payload) => {
-                      saveStructureMutation.mutate(payload)
+                      saveStructureMutation.mutate({ ...payload, expectedVersion: program?.version })
                       return Promise.resolve()
                     }}
                     isSaving={saveStructureMutation.isPending}

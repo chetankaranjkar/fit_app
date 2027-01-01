@@ -19,12 +19,30 @@ namespace GymManagement.API.Controllers
         private const int MaxUtcOffsetMinutes = 14 * 60;
 
         private readonly ITrainerTodayService _todayService;
+        private readonly ITrainerMemberAssessmentService _assessments;
         private readonly ApplicationDbContext _db;
 
-        public TrainerMeController(ITrainerTodayService todayService, ApplicationDbContext db)
+        public TrainerMeController(
+            ITrainerTodayService todayService,
+            ITrainerMemberAssessmentService assessments,
+            ApplicationDbContext db)
         {
             _todayService = todayService;
+            _assessments = assessments;
             _db = db;
+        }
+
+        [HttpGet("assessments")]
+        public async Task<ActionResult<TrainerAssessmentQueueDto>> GetAssessments(
+            [FromQuery] int utcOffsetMinutes = 0,
+            CancellationToken cancellationToken = default)
+        {
+            var trainerId = await UserDirectoryScope.ResolveTrainerProfileIdAsync(HttpContext, _db, cancellationToken);
+            if (!trainerId.HasValue)
+                return NotFound(new { message = "No trainer profile is linked to your account." });
+
+            var offset = Math.Clamp(utcOffsetMinutes, -MaxUtcOffsetMinutes, MaxUtcOffsetMinutes);
+            return Ok(await _assessments.GetQueueForTrainerAsync(trainerId.Value, offset, cancellationToken));
         }
 
         [HttpGet("today")]

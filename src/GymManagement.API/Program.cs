@@ -241,6 +241,9 @@ builder.Services.AddOptions<NotificationWebhookOptions>()
         opts.EnableWorkoutDayReminders = ParseConfigBool(
             section[nameof(NotificationWebhookOptions.EnableWorkoutDayReminders)],
             opts.EnableWorkoutDayReminders);
+        opts.EnableTransformationReminders = ParseConfigBool(
+            section[nameof(NotificationWebhookOptions.EnableTransformationReminders)],
+            opts.EnableTransformationReminders);
     });
 builder.Services.Configure<CommercialOptions>(builder.Configuration.GetSection(CommercialOptions.SectionName));
 builder.Services.Configure<DoorDeviceOptions>(builder.Configuration.GetSection(DoorDeviceOptions.SectionName));
@@ -301,6 +304,7 @@ builder.Services.AddHostedService<GymQrExpiryReminderHostedService>();
 builder.Services.AddHostedService<PaymentBillingReminderHostedService>();
 builder.Services.AddHostedService<OnlinePaymentReconciliationHostedService>();
 builder.Services.AddHostedService<WorkoutDayReminderHostedService>();
+builder.Services.AddHostedService<GymManagement.Infrastructure.Hosting.TransformationReminderHostedService>();
 
 // Register Unit of Work
 builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
@@ -349,6 +353,7 @@ builder.Services.AddSingleton<IWorkoutPlanEngine, WorkoutPlanEngine>();
 builder.Services.AddScoped<WorkoutPlanScheduleResolver>();
 builder.Services.AddScoped<IWorkoutTrackingService, WorkoutTrackingService>();
 builder.Services.AddScoped<IUserScheduleService, UserScheduleService>();
+builder.Services.AddScoped<IMemberWorkoutRestartService, MemberWorkoutRestartService>();
 builder.Services.AddScoped<ITrainerService, TrainerService>();
 builder.Services.AddScoped<ILoginPayloadFactory, LoginPayloadFactory>();
 builder.Services.AddScoped<IJwtTokenService, JwtTokenService>();
@@ -370,7 +375,18 @@ builder.Services.AddScoped<IBodyMetricsService, BodyMetricsService>();
 builder.Services.AddScoped<IHealthProfileService, GymManagement.Infrastructure.Services.Health.HealthProfileService>();
 builder.Services.AddScoped<ISupplementTrackingService, GymManagement.Infrastructure.Services.Supplements.SupplementTrackingService>();
 builder.Services.AddScoped<IAttendanceLogService, AttendanceLogService>();
+builder.Services.AddScoped<IMemberInactivityService, MemberInactivityService>();
+builder.Services.AddScoped<IMemberCycleProgressService, MemberCycleProgressService>();
+builder.Services.AddScoped<IMemberWorkoutCheckpointService, MemberWorkoutCheckpointService>();
+builder.Services.AddScoped<ITrainerMemberAssessmentService, TrainerMemberAssessmentService>();
+builder.Services.AddScoped<IMemberSelfReportService, MemberSelfReportService>();
+builder.Services.AddScoped<ITransformationReminderService, TransformationReminderService>();
+builder.Services.AddScoped<ITransformationReportService, TransformationReportService>();
+builder.Services.AddScoped<ITransformationAnalyticsService, TransformationAnalyticsService>();
 builder.Services.AddScoped<IUserBodyImageService, UserBodyImageService>();
+builder.Services.AddScoped<IMemberSensitiveAccessService, MemberSensitiveAccessService>();
+builder.Services.AddScoped<IProgressPhotoStorage, GymManagement.API.Services.ProgressPhotoStorage>();
+builder.Services.AddScoped<IProgressPhotoUrlSigner, GymManagement.API.Services.ProgressPhotoUrlSigner>();
 builder.Services.AddScoped<IMembershipPlanService, MembershipPlanService>();
         builder.Services.AddScoped<IUserMembershipService, UserMembershipService>();
         builder.Services.AddScoped<IMembershipApprovalRequestService, MembershipApprovalRequestService>();
@@ -514,19 +530,26 @@ app.UseRateLimiter();
 app.UseRequestTiming();
 app.UseMiddleware<GlobalExceptionMiddleware>();
 
-// Enable static file serving for uploaded images (before authentication so images are publicly accessible)
+// Public uploads stay unauthenticated. Progress photos and the private media folder are blocked first.
 var uploadsPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "uploads");
 if (!Directory.Exists(uploadsPath))
 {
     Directory.CreateDirectory(uploadsPath);
 }
+Directory.CreateDirectory(Path.Combine(uploadsPath, ".private-media"));
+app.UseMiddleware<PrivateProgressPhotoStaticFileMiddleware>();
 app.UseStaticFiles(new StaticFileOptions
 {
     FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(uploadsPath),
     RequestPath = "/uploads",
     OnPrepareResponse = ctx =>
     {
-        // Allow images to be cached and accessed without authentication
+        if (GymManagement.Core.Privacy.ProgressPhotoPathRules.IsSensitiveStaticRequest(ctx.Context.Request.Path.Value))
+        {
+            ctx.Context.Response.StatusCode = StatusCodes.Status404NotFound;
+            ctx.Context.Response.ContentLength = 0;
+            return;
+        }
         ctx.Context.Response.Headers.Append("Cache-Control", "public,max-age=31536000");
     }
 });

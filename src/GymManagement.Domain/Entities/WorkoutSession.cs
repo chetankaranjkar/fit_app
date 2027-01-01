@@ -7,6 +7,8 @@ namespace GymManagement.Domain.Entities
         /// <summary>Member business profile (<see cref="Member"/>). Used for live tracking APIs.</summary>
         public int? MemberId { get; set; }
         public int? WorkoutPlanId { get; set; }
+        /// <summary>Cycle that was effective when this tracked session started. Null for sessions recorded before cycles.</summary>
+        public int? MemberWorkoutCycleId { get; set; }
         public DateTime SessionDate { get; set; } = DateTime.UtcNow;
         /// <summary>Calendar date of the workout (local gym day).</summary>
         public DateTime? WorkoutDate { get; set; }
@@ -29,6 +31,7 @@ namespace GymManagement.Domain.Entities
         public User? User { get; set; }
         public Member? Member { get; set; }
         public WorkoutPlan? WorkoutPlan { get; set; }
+        public MemberWorkoutCycle? MemberWorkoutCycle { get; set; }
         public ICollection<WorkoutLog> WorkoutLogs { get; set; } = new List<WorkoutLog>();
         public ICollection<WorkoutSessionExercise> SessionExercises { get; set; } = new List<WorkoutSessionExercise>();
     }

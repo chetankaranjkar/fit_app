@@ -15,7 +15,7 @@ class ShellLayoutMetrics {
   static double navHeight(BuildContext context) =>
       navBarHeight +
       2 * math.max(0, MediaQuery.textScalerOf(context).scale(12) - 12);
-  static const double navCornerRadius = 16;
+  static const double navCornerRadius = 26;
 
   /// Minimum scroll padding so lists clear the dock on all devices.
   static const double minContentBottomPadding = 120;

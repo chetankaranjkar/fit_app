@@ -42,6 +42,14 @@ export function toStructurePayload(weeks: ProgramWeekDto[]): SaveProgramStructur
           intensity: e.intensity,
           notes: e.notes,
         })),
+        warmups: (d.isRestDay ? [] : d.warmups ?? []).map((w, index) => ({
+          warmupId: w.warmupId,
+          displayOrder: w.displayOrder || index + 1,
+        })),
+        stretches: (d.isRestDay ? [] : d.stretches ?? []).map((s, index) => ({
+          stretchId: s.stretchId,
+          displayOrder: s.displayOrder || index + 1,
+        })),
       })),
     })),
   }

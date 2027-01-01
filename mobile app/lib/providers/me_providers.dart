@@ -6,6 +6,7 @@ import '../features/profile/in_app_web_types.dart';
 import '../models/me_models.dart';
 import '../models/online_payment_models.dart';
 import '../models/support_models.dart';
+import '../features/progress/cycle_progress.dart';
 import '../features/progress/progress_insights.dart';
 import '../services/me_service.dart';
 import '../services/online_payment_service.dart';
@@ -24,7 +25,7 @@ final attendanceProvider = FutureProvider.autoDispose<MeAttendanceSummary>((ref)
 });
 
 final bodyMetricsProvider = FutureProvider.autoDispose<List<MeBodyMetricLog>>((ref) async {
-  return MeService.instance.getBodyMetrics();
+  return MeService.instance.getBodyMetrics(take: 200);
 });
 
 final notificationsProvider = FutureProvider.autoDispose<List<MeNotification>>((ref) async {
@@ -70,6 +71,10 @@ final workoutSessionHistoryProvider =
     FutureProvider.autoDispose.family<MeWorkoutHistoryPage, ProgressDateRange>((ref, range) async {
   final from = ProgressInsights.rangeStart(range, DateTime.now());
   return MeService.instance.getWorkoutHistoryPage(fromLocal: from);
+});
+
+final cycleProgressProvider = FutureProvider.autoDispose<CycleProgressReport>((ref) async {
+  return MeService.instance.getWorkoutCycleProgress();
 });
 
 final progressPhotosProvider = FutureProvider.autoDispose<List<MeProgressPhoto>>((ref) async {

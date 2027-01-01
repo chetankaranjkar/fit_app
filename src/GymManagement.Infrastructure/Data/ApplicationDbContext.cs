@@ -68,6 +68,12 @@ namespace GymManagement.Infrastructure.Data
         public DbSet<WorkoutPlanVersion> WorkoutPlanVersions { get; set; }
         public DbSet<UserSchedule> UserSchedules { get; set; }
         public DbSet<WorkoutSession> WorkoutSessions { get; set; }
+        public DbSet<MemberWorkoutCycle> MemberWorkoutCycles { get; set; }
+        public DbSet<MemberWorkoutCheckpoint> MemberWorkoutCheckpoints { get; set; }
+        public DbSet<TrainerMemberAssessment> TrainerMemberAssessments { get; set; }
+        public DbSet<MemberSelfReport> MemberSelfReports { get; set; }
+        public DbSet<TransformationReminderLog> TransformationReminderLogs { get; set; }
+        public DbSet<MemberInactivityFollowUp> MemberInactivityFollowUps { get; set; }
         public DbSet<WorkoutSessionExercise> WorkoutSessionExercises { get; set; }
         public DbSet<WorkoutLog> WorkoutLogs { get; set; }
         public DbSet<UserInstructor> UserInstructors { get; set; }
@@ -209,6 +215,7 @@ namespace GymManagement.Infrastructure.Data
                 entity.HasIndex(e => e.IsActive).HasFilter("[IsDeleted] = 0");
                 entity.Property(e => e.ReceiveEmailNotifications).HasDefaultValue(false);
                 entity.Property(e => e.ReceiveSmsNotifications).HasDefaultValue(false);
+                entity.Property(e => e.PreferredUtcOffsetMinutes);
                 entity.HasIndex(e => e.RegistrationDate);
                 entity.HasIndex(e => e.FirstName).HasFilter("[IsDeleted] = 0");
                 entity.HasIndex(e => e.LastName).HasFilter("[IsDeleted] = 0");
@@ -486,6 +493,7 @@ namespace GymManagement.Infrastructure.Data
                 entity.HasKey(e => e.Id);
                 entity.Property(e => e.Name).IsRequired().HasMaxLength(200);
                 entity.Property(e => e.Goal).HasMaxLength(120);
+                entity.Property(e => e.CheckpointDays).HasMaxLength(100);
                 entity.Property(e => e.Thumbnail).HasMaxLength(500);
                 entity.Property(e => e.Tags).HasMaxLength(1000);
                 entity.Property(e => e.Status).HasMaxLength(32);
@@ -736,6 +744,62 @@ namespace GymManagement.Infrastructure.Data
                     .IsUnique()
                     .HasFilter("[IsDeleted] = 0 AND [Status] = N'InProgress' AND [MemberId] IS NOT NULL")
                     .HasDatabaseName("IX_WorkoutSessions_OneInProgressPerMember");
+                entity.HasOne(e => e.MemberWorkoutCycle)
+                    .WithMany()
+                    .HasForeignKey(e => e.MemberWorkoutCycleId)
+                    .IsRequired(false)
+                    .OnDelete(DeleteBehavior.Restrict);
+                entity.HasIndex(e => e.MemberWorkoutCycleId);
+            });
+
+            modelBuilder.Entity<MemberWorkoutCycle>(entity =>
+            {
+                entity.ToTable("MemberWorkoutCycles");
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Reason).IsRequired().HasMaxLength(500);
+                entity.Property(e => e.AnchorDate).HasColumnType("date");
+                entity.HasOne(e => e.User)
+                    .WithMany()
+                    .HasForeignKey(e => e.UserId)
+                    .OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(e => e.StartedByUser)
+                    .WithMany()
+                    .HasForeignKey(e => e.StartedByUserId)
+                    .OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(e => e.WorkoutPlan)
+                    .WithMany()
+                    .HasForeignKey(e => e.WorkoutPlanId)
+                    .OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(e => e.PreviousCycle)
+                    .WithMany()
+                    .HasForeignKey(e => e.PreviousCycleId)
+                    .OnDelete(DeleteBehavior.Restrict);
+                entity.HasIndex(e => new { e.UserId, e.WorkoutPlanId })
+                    .IsUnique()
+                    .HasFilter("[IsDeleted] = 0 AND [IsCurrent] = 1")
+                    .HasDatabaseName("IX_MemberWorkoutCycles_OneCurrent");
+                entity.HasIndex(e => new { e.UserId, e.WorkoutPlanId, e.AnchorDate })
+                    .IsUnique()
+                    .HasFilter("[IsDeleted] = 0")
+                    .HasDatabaseName("IX_MemberWorkoutCycles_UserPlanAnchorDate");
+            });
+
+            modelBuilder.Entity<MemberInactivityFollowUp>(entity =>
+            {
+                entity.ToTable("MemberInactivityFollowUps");
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.EpisodeKey).IsRequired().HasMaxLength(80);
+                entity.Property(e => e.Outcome).IsRequired().HasMaxLength(40);
+                entity.Property(e => e.Notes).HasMaxLength(1000);
+                entity.HasOne(e => e.User)
+                    .WithMany()
+                    .HasForeignKey(e => e.UserId)
+                    .OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(e => e.RecordedByUser)
+                    .WithMany()
+                    .HasForeignKey(e => e.RecordedByUserId)
+                    .OnDelete(DeleteBehavior.Restrict);
+                entity.HasIndex(e => new { e.UserId, e.EpisodeKey });
             });
 
             modelBuilder.Entity<WorkoutSessionExercise>(entity =>
@@ -890,25 +954,55 @@ namespace GymManagement.Infrastructure.Data
             modelBuilder.Entity<BodyMetricsLog>(entity =>
             {
                 entity.HasKey(e => e.Id);
-                entity.Property(e => e.WeightKg).IsRequired().HasPrecision(10, 2);
+                entity.Property(e => e.WeightKg).HasPrecision(10, 2);
                 entity.Property(e => e.HeightCm).HasPrecision(10, 2);
                 entity.Property(e => e.BodyFatPct).HasPrecision(5, 2);
                 entity.Property(e => e.MuscleMassKg).HasPrecision(10, 2);
+                entity.Property(e => e.SkeletalMuscleMassKg).HasPrecision(10, 2);
+                entity.Property(e => e.FatFreeMassKg).HasPrecision(10, 2);
+                entity.Property(e => e.VisceralFatValue).HasPrecision(10, 2);
+                entity.Property(e => e.VisceralFatUnit).HasMaxLength(20);
                 entity.Property(e => e.BicepsCm).HasPrecision(10, 2);
+                entity.Property(e => e.LeftBicepsCm).HasPrecision(10, 2);
+                entity.Property(e => e.RightBicepsCm).HasPrecision(10, 2);
                 entity.Property(e => e.CalvesCm).HasPrecision(10, 2);
+                entity.Property(e => e.LeftCalfCm).HasPrecision(10, 2);
+                entity.Property(e => e.RightCalfCm).HasPrecision(10, 2);
                 entity.Property(e => e.ChestCm).HasPrecision(10, 2);
                 entity.Property(e => e.ForearmsCm).HasPrecision(10, 2);
+                entity.Property(e => e.LeftForearmCm).HasPrecision(10, 2);
+                entity.Property(e => e.RightForearmCm).HasPrecision(10, 2);
                 entity.Property(e => e.HipsCm).HasPrecision(10, 2);
                 entity.Property(e => e.NeckCm).HasPrecision(10, 2);
                 entity.Property(e => e.ShouldersCm).HasPrecision(10, 2);
                 entity.Property(e => e.ThighsCm).HasPrecision(10, 2);
+                entity.Property(e => e.LeftThighCm).HasPrecision(10, 2);
+                entity.Property(e => e.RightThighCm).HasPrecision(10, 2);
                 entity.Property(e => e.WaistCm).HasPrecision(10, 2);
+                entity.Property(e => e.MeasurementSource).HasMaxLength(40);
+                entity.Property(e => e.DeviceName).HasMaxLength(120);
+                entity.Property(e => e.MeasurementNotes).HasMaxLength(1000);
+                entity.Property(e => e.ClientRequestId).HasMaxLength(64);
+                entity.Property(e => e.SourceRecordId).HasMaxLength(80);
+                entity.Property(e => e.OriginalUnit).HasMaxLength(20);
+                entity.Property(e => e.MeasurementType).HasMaxLength(40);
                 entity.Property(e => e.MeasurementDate).IsRequired();
                 entity.HasOne(e => e.User)
                     .WithMany()
                     .HasForeignKey(e => e.UserId)
                     .OnDelete(DeleteBehavior.Cascade);
+                entity.HasOne<User>()
+                    .WithMany()
+                    .HasForeignKey(e => e.RecordedByUserId)
+                    .OnDelete(DeleteBehavior.Restrict);
                 entity.HasIndex(e => e.UserId);
+                entity.HasIndex(e => new { e.UserId, e.MeasurementDate, e.CreatedDate });
+                entity.HasIndex(e => new { e.UserId, e.ClientRequestId })
+                    .IsUnique()
+                    .HasFilter("[ClientRequestId] IS NOT NULL AND [IsDeleted] = 0");
+                entity.HasIndex(e => new { e.UserId, e.SourceRecordId })
+                    .IsUnique()
+                    .HasFilter("[SourceRecordId] IS NOT NULL AND [IsDeleted] = 0");
                 entity.ToTable("BodyMetricsLogs");
             });
 
@@ -955,15 +1049,93 @@ namespace GymManagement.Infrastructure.Data
             {
                 entity.HasKey(e => e.Id);
                 entity.Property(e => e.ImageUrl).IsRequired();
-                entity.Property(e => e.ImageType).IsRequired();
+                entity.Property(e => e.ImageType).IsRequired().HasMaxLength(32);
                 entity.Property(e => e.ImageDate).IsRequired();
                 entity.Property(e => e.WeightKg).HasPrecision(10, 2);
                 entity.Property(e => e.BodyFatPercent).HasPrecision(5, 2);
+                entity.Property(e => e.PhotoSetKey).HasMaxLength(64);
+                entity.Property(e => e.ClientRequestId).HasMaxLength(64);
                 entity.HasOne(e => e.User)
                     .WithMany(u => u.BodyImages)
                     .HasForeignKey(e => e.UserId)
                     .OnDelete(DeleteBehavior.Cascade);
                 entity.HasIndex(e => e.UserId);
+                entity.HasIndex(e => new { e.UserId, e.ClientRequestId })
+                    .IsUnique()
+                    .HasFilter("[IsDeleted] = 0 AND [ClientRequestId] IS NOT NULL")
+                    .HasDatabaseName("IX_UserBodyImages_UserClientRequest");
+                entity.HasIndex(e => new { e.UserId, e.PhotoSetKey, e.ImageType })
+                    .IsUnique()
+                    .HasFilter("[IsDeleted] = 0 AND [PhotoSetKey] IS NOT NULL")
+                    .HasDatabaseName("IX_UserBodyImages_UserSetAngle");
+            });
+
+            modelBuilder.Entity<MemberWorkoutCheckpoint>(entity =>
+            {
+                entity.ToTable("MemberWorkoutCheckpoints");
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Status).IsRequired().HasMaxLength(20);
+                entity.Property(e => e.ScheduledDate).HasColumnType("date");
+                entity.Property(e => e.RecordedDate).HasColumnType("date");
+                entity.Property(e => e.PhotoSetKey).HasMaxLength(64);
+                entity.Property(e => e.Notes).HasMaxLength(1000);
+                entity.Property(e => e.SkipReason).HasMaxLength(500);
+                entity.HasOne(e => e.User).WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(e => e.MemberWorkoutCycle).WithMany().HasForeignKey(e => e.MemberWorkoutCycleId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(e => e.BodyMetricsLog).WithMany().HasForeignKey(e => e.BodyMetricsLogId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasIndex(e => new { e.MemberWorkoutCycleId, e.DayNumber })
+                    .IsUnique()
+                    .HasFilter("[IsDeleted] = 0")
+                    .HasDatabaseName("IX_MemberWorkoutCheckpoints_CycleDay");
+            });
+
+            modelBuilder.Entity<TrainerMemberAssessment>(entity =>
+            {
+                entity.ToTable("TrainerMemberAssessments");
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.AssessmentDate).HasColumnType("date");
+                entity.Property(e => e.NextAssessmentDate).HasColumnType("date");
+                entity.Property(e => e.ProgressObservations).HasMaxLength(2000);
+                entity.Property(e => e.TechniqueObservations).HasMaxLength(2000);
+                entity.Property(e => e.StrengthEnduranceChanges).HasMaxLength(2000);
+                entity.Property(e => e.WorkoutAdherence).HasMaxLength(2000);
+                entity.Property(e => e.RecoveryFeedback).HasMaxLength(2000);
+                entity.Property(e => e.MemberReportedConcerns).HasMaxLength(2000);
+                entity.Property(e => e.NextProgramRecommendations).HasMaxLength(2000);
+                entity.HasOne(e => e.User).WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(e => e.TrainerUser).WithMany().HasForeignKey(e => e.TrainerUserId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(e => e.MemberWorkoutCycle).WithMany().HasForeignKey(e => e.MemberWorkoutCycleId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasIndex(e => new { e.UserId, e.AssessmentDate });
+            });
+
+            modelBuilder.Entity<MemberSelfReport>(entity =>
+            {
+                entity.ToTable("MemberSelfReports");
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.PersonalNotes).HasMaxLength(1000);
+                entity.Property(e => e.ClientRequestId).HasMaxLength(64);
+                entity.HasOne(e => e.User).WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasIndex(e => new { e.UserId, e.ClientRequestId })
+                    .IsUnique()
+                    .HasFilter("[IsDeleted] = 0 AND [ClientRequestId] IS NOT NULL")
+                    .HasDatabaseName("IX_MemberSelfReports_UserClientRequest");
+            });
+
+            modelBuilder.Entity<TransformationReminderLog>(entity =>
+            {
+                entity.ToTable("TransformationReminderLogs");
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.ReminderType).IsRequired().HasMaxLength(40);
+                entity.Property(e => e.DedupKey).IsRequired().HasMaxLength(120);
+                entity.Property(e => e.Channel).IsRequired().HasMaxLength(20);
+                entity.Property(e => e.Status).IsRequired().HasMaxLength(20);
+                entity.Property(e => e.Message).IsRequired().HasMaxLength(500);
+                entity.Property(e => e.LocalDate).HasColumnType("date");
+                entity.HasOne(e => e.User).WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasIndex(e => e.DedupKey)
+                    .IsUnique()
+                    .HasFilter("[IsDeleted] = 0")
+                    .HasDatabaseName("IX_TransformationReminderLogs_DedupKey");
             });
 
             // Configure MembershipPlan
@@ -1776,6 +1948,8 @@ namespace GymManagement.Infrastructure.Data
             modelBuilder.Entity<WorkoutPlanWeek>().HasQueryFilter(e => !e.IsDeleted);
             modelBuilder.Entity<ExerciseStep>().HasQueryFilter(e => !e.IsDeleted);
             modelBuilder.Entity<WorkoutSession>().HasQueryFilter(e => !e.IsDeleted);
+            modelBuilder.Entity<MemberWorkoutCycle>().HasQueryFilter(e => !e.IsDeleted && e.User != null && !e.User.IsDeleted);
+            modelBuilder.Entity<MemberInactivityFollowUp>().HasQueryFilter(e => !e.IsDeleted);
             modelBuilder.Entity<WorkoutPlan>().HasQueryFilter(e => !e.IsDeleted);
             modelBuilder.Entity<BodyPart>().HasQueryFilter(e => !e.IsDeleted);
             modelBuilder.Entity<BodyPartMuscle>().HasQueryFilter(e => !e.IsDeleted);
@@ -1791,6 +1965,10 @@ namespace GymManagement.Infrastructure.Data
             modelBuilder.Entity<UserSession>().HasQueryFilter(e => !e.IsDeleted);
             modelBuilder.Entity<LoginHistoryEntry>().HasQueryFilter(e => !e.IsDeleted);
             modelBuilder.Entity<UserBodyImage>().HasQueryFilter(e => !e.IsDeleted);
+            modelBuilder.Entity<MemberWorkoutCheckpoint>().HasQueryFilter(e => !e.IsDeleted);
+            modelBuilder.Entity<TrainerMemberAssessment>().HasQueryFilter(e => !e.IsDeleted);
+            modelBuilder.Entity<MemberSelfReport>().HasQueryFilter(e => !e.IsDeleted);
+            modelBuilder.Entity<TransformationReminderLog>().HasQueryFilter(e => !e.IsDeleted);
             modelBuilder.Entity<UserHealthProfile>().HasQueryFilter(e => !e.IsDeleted);
             modelBuilder.Entity<UserMedicalCondition>().HasQueryFilter(e => !e.IsDeleted);
             modelBuilder.Entity<UserMedication>().HasQueryFilter(e => !e.IsDeleted);

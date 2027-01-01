@@ -12,10 +12,67 @@ class DailyStepCount {
 }
 
 class PhoneWeightReading {
-  const PhoneWeightReading({required this.kilograms, required this.recordedAt});
+  const PhoneWeightReading({
+    required this.kilograms,
+    required this.recordedAt,
+    this.sourceRecordId,
+    this.deviceName,
+    this.originalUnit,
+    this.originalValue,
+  });
 
   final double kilograms;
   final DateTime recordedAt;
+  final String? sourceRecordId;
+  final String? deviceName;
+  final String? originalUnit;
+  final double? originalValue;
+}
+
+class PhoneBodyFatReading {
+  const PhoneBodyFatReading({
+    required this.percent,
+    required this.recordedAt,
+    this.sourceRecordId,
+    this.deviceName,
+  });
+
+  final double percent;
+  final DateTime recordedAt;
+  final String? sourceRecordId;
+  final String? deviceName;
+}
+
+class PhoneLeanMassReading {
+  const PhoneLeanMassReading({
+    required this.kilograms,
+    required this.recordedAt,
+    this.sourceRecordId,
+    this.deviceName,
+    this.originalUnit,
+  });
+
+  final double kilograms;
+  final DateTime recordedAt;
+  final String? sourceRecordId;
+  final String? deviceName;
+  final String? originalUnit;
+}
+
+class PhoneDistanceSample {
+  const PhoneDistanceSample({required this.meters, required this.start, required this.end});
+
+  final double meters;
+  final DateTime start;
+  final DateTime end;
+}
+
+class PhoneSleepReading {
+  const PhoneSleepReading({required this.minutes, required this.start, required this.end});
+
+  final double minutes;
+  final DateTime start;
+  final DateTime end;
 }
 
 class PhoneWorkoutReading {
@@ -24,14 +81,20 @@ class PhoneWorkoutReading {
     required this.start,
     required this.end,
     this.energyKcal,
+    this.sourceRecordId,
+    this.deviceName,
   });
 
   final String activity;
   final DateTime start;
   final DateTime end;
   final int? energyKcal;
+  final String? sourceRecordId;
+  final String? deviceName;
 
   Duration get duration => end.difference(start);
+
+  bool get isWalking => activity.toLowerCase().contains('walk');
 }
 
 class PhoneHeartRateReading {
@@ -66,6 +129,10 @@ class PhoneHealthSnapshot {
     this.heartRates = const [],
     this.bloodOxygen = const [],
     this.calories = const [],
+    this.bodyFat = const [],
+    this.leanMass = const [],
+    this.distances = const [],
+    this.sleep = const [],
   });
 
   /// Oldest day first, including today.
@@ -86,9 +153,30 @@ class PhoneHealthSnapshot {
   /// Newest first.
   final List<PhoneCalorieSample> calories;
 
+  /// Newest first. Empty when Health Connect has no body-fat record.
+  final List<PhoneBodyFatReading> bodyFat;
+
+  /// Newest first. Lean body mass when a scale wrote it.
+  final List<PhoneLeanMassReading> leanMass;
+
+  final List<PhoneDistanceSample> distances;
+
+  final List<PhoneSleepReading> sleep;
+
   int? get stepsToday => steps.isEmpty ? null : steps.last.count;
 
   PhoneWeightReading? get latestWeight => weights.isEmpty ? null : weights.first;
+
+  PhoneBodyFatReading? get latestBodyFat => bodyFat.isEmpty ? null : bodyFat.first;
+
+  double get weeklyDistanceMeters => distances.fold<double>(0, (sum, row) => sum + row.meters);
+
+  Duration get walkingDuration => workouts
+      .where((row) => row.isWalking)
+      .fold<Duration>(Duration.zero, (sum, row) => sum + row.duration);
+
+  Duration get exerciseDuration =>
+      workouts.fold<Duration>(Duration.zero, (sum, row) => sum + row.duration);
 
   PhoneHeartRateReading? get latestHeartRate => heartRates.isEmpty ? null : heartRates.first;
 
@@ -110,6 +198,35 @@ double? weightKilograms({required num numericValue, required HealthDataUnit unit
     default:
       return null;
   }
+}
+
+double? distanceMeters({required num numericValue, required HealthDataUnit unit}) {
+  final value = numericValue.toDouble();
+  if (value <= 0) return null;
+  switch (unit) {
+    case HealthDataUnit.METER:
+      return value;
+    case HealthDataUnit.MILE:
+      return value * 1609.344;
+    case HealthDataUnit.FOOT:
+      return value * 0.3048;
+    case HealthDataUnit.YARD:
+      return value * 0.9144;
+    default:
+      return null;
+  }
+}
+
+double? bodyFatPercent(num numericValue) {
+  final value = numericValue.toDouble();
+  if (value <= 0) return null;
+  if (value <= 1) {
+    final asPercent = value * 100;
+    if (asPercent <= 0 || asPercent > 100) return null;
+    return asPercent;
+  }
+  if (value > 100) return null;
+  return value;
 }
 
 String workoutActivityLabel(String rawName) {
@@ -182,6 +299,10 @@ PhoneHealthSnapshot snapshotFromReadings({
   List<PhoneHeartRateReading> heartRates = const [],
   List<PhoneBloodOxygenReading> bloodOxygen = const [],
   List<PhoneCalorieSample> calories = const [],
+  List<PhoneBodyFatReading> bodyFat = const [],
+  List<PhoneLeanMassReading> leanMass = const [],
+  List<PhoneDistanceSample> distances = const [],
+  List<PhoneSleepReading> sleep = const [],
   int heartRateLimit = 24,
 }) {
   final sortedWeights = [...weights]..sort((a, b) => b.recordedAt.compareTo(a.recordedAt));
@@ -189,6 +310,10 @@ PhoneHealthSnapshot snapshotFromReadings({
   final sortedHr = [...heartRates]..sort((a, b) => b.recordedAt.compareTo(a.recordedAt));
   final sortedO2 = [...bloodOxygen]..sort((a, b) => b.recordedAt.compareTo(a.recordedAt));
   final sortedKcal = [...calories]..sort((a, b) => b.start.compareTo(a.start));
+  final sortedFat = [...bodyFat]..sort((a, b) => b.recordedAt.compareTo(a.recordedAt));
+  final sortedLean = [...leanMass]..sort((a, b) => b.recordedAt.compareTo(a.recordedAt));
+  final sortedDistance = [...distances]..sort((a, b) => b.start.compareTo(a.start));
+  final sortedSleep = [...sleep]..sort((a, b) => b.start.compareTo(a.start));
   return PhoneHealthSnapshot(
     steps: steps,
     weights: sortedWeights.take(12).toList(),
@@ -196,6 +321,10 @@ PhoneHealthSnapshot snapshotFromReadings({
     heartRates: sortedHr.take(heartRateLimit).toList(),
     bloodOxygen: sortedO2.take(heartRateLimit).toList(),
     calories: sortedKcal.take(heartRateLimit).toList(),
+    bodyFat: sortedFat.take(12).toList(),
+    leanMass: sortedLean.take(12).toList(),
+    distances: sortedDistance,
+    sleep: sortedSleep.take(14).toList(),
   );
 }
 

@@ -26,6 +26,7 @@ class PlanSetCompletionRow extends StatefulWidget {
   final bool completed;
   final bool saving;
   final Future<void> Function(int reps, double weight) onCompleted;
+
   /// When set, weight and reps stay editable, but Log set is blocked.
   final String? lockedReason;
   final bool readOnly;
@@ -68,7 +69,8 @@ class _PlanSetCompletionRowState extends State<PlanSetCompletionRow> {
                 child: Text(
                   'Set ${widget.setNumber}',
                   style: AppType.caption.copyWith(
-                    color: widget.completed ? AppColors.success : AppColors.accent,
+                    color:
+                        widget.completed ? AppColors.success : AppColors.accent,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -78,8 +80,10 @@ class _PlanSetCompletionRowState extends State<PlanSetCompletionRow> {
                 child: _Field(
                   label: 'Weight (kg)',
                   controller: widget.weightController,
-                  enabled: !widget.completed && !widget.saving && !widget.readOnly,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  enabled:
+                      !widget.completed && !widget.saving && !widget.readOnly,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
                   onChanged: (_) => _validate(),
                 ),
               ),
@@ -88,7 +92,8 @@ class _PlanSetCompletionRowState extends State<PlanSetCompletionRow> {
                 child: _Field(
                   label: 'Reps',
                   controller: widget.repsController,
-                  enabled: !widget.completed && !widget.saving && !widget.readOnly,
+                  enabled:
+                      !widget.completed && !widget.saving && !widget.readOnly,
                   keyboardType: TextInputType.number,
                   onChanged: (_) => _validate(),
                 ),
@@ -99,7 +104,8 @@ class _PlanSetCompletionRowState extends State<PlanSetCompletionRow> {
             const SizedBox(height: 6),
             Text(
               widget.lockedReason!,
-              style: AppType.caption.copyWith(color: AppColors.resolveTextSecondary(context)),
+              style: AppType.caption
+                  .copyWith(color: AppColors.resolveTextSecondary(context)),
             ),
           ] else if (!widget.completed) ...[
             const SizedBox(height: AppSpacing.sm),
@@ -114,15 +120,19 @@ class _PlanSetCompletionRowState extends State<PlanSetCompletionRow> {
                   widget.repsController.text,
                   widget.weightController.text,
                 );
-                if (parsed == null) return;
-                await widget.onCompleted(parsed.actualReps, parsed.actualWeight);
+                if (parsed == null) {
+                  throw StateError('Enter valid reps and weight.');
+                }
+                await widget.onCompleted(
+                    parsed.actualReps, parsed.actualWeight);
               },
             ),
           ] else ...[
             const SizedBox(height: 6),
             Row(
               children: [
-                const Icon(CupertinoIcons.checkmark_seal_fill, size: 14, color: AppColors.success),
+                const Icon(CupertinoIcons.checkmark_seal_fill,
+                    size: 14, color: AppColors.success),
                 const SizedBox(width: 6),
                 Text(
                   'Logged: ${widget.repsController.text} reps @ ${widget.weightController.text} kg',
@@ -162,7 +172,8 @@ class _Field extends StatelessWidget {
       children: [
         Text(
           label,
-          style: AppType.caption.copyWith(color: AppColors.resolveTextSecondary(context)),
+          style: AppType.caption
+              .copyWith(color: AppColors.resolveTextSecondary(context)),
         ),
         const SizedBox(height: 4),
         CupertinoTextField(
@@ -176,7 +187,8 @@ class _Field extends StatelessWidget {
             color: CupertinoColors.systemGrey6.resolveFrom(context),
             borderRadius: BorderRadius.circular(AppRadius.sm),
           ),
-          style: AppType.subhead.copyWith(color: AppColors.resolveText(context)),
+          style:
+              AppType.subhead.copyWith(color: AppColors.resolveText(context)),
         ),
       ],
     );

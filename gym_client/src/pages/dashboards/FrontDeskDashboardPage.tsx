@@ -7,13 +7,14 @@ import { DashboardMetricsGrid } from '../../components/layout/DashboardMetricsGr
 import { QuickAction } from '../../components/dashboard/premium/QuickAction'
 import { RenewalQueuePanel } from '../../components/dashboard/RenewalQueuePanel'
 import { DailyWorkListPanel } from '../../components/dashboard/DailyWorkListPanel'
+import { MemberInactivityPanel } from '../../components/dashboard/MemberInactivityPanel'
 import { hasAnyDailyWorkAccess } from '../../lib/dailyWorkList'
 import { getDashboardUser } from '../../lib/dashboardUser'
 import { dashboardService } from '../../services/dashboard.service'
 import { branchScopeQueryKey, useBranchScope } from '../../features/branch/BranchScopeContext'
 import { usePermission } from '../../features/auth/hooks/usePermission'
 import { authService } from '../../services/auth.service'
-import { canAccessLeadsNav, getStaffFrontDeskNavLinks } from '../../features/auth/navPermissions'
+import { canAccessLeadsNav, canViewMemberInactivity, getStaffFrontDeskNavLinks } from '../../features/auth/navPermissions'
 
 export function FrontDeskDashboardPage() {
   const { userName } = getDashboardUser()
@@ -106,6 +107,8 @@ export function FrontDeskDashboardPage() {
             <DailyWorkListPanel role="other" />
           </section>
         ) : null}
+
+        {canViewMemberInactivity() ? <MemberInactivityPanel /> : null}
 
         {canPayments ? (
           <section className="grid gap-6 lg:grid-cols-3">

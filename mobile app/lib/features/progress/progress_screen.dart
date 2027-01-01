@@ -21,8 +21,11 @@ import '../../widgets/press_scale.dart';
 import '../../services/me_service.dart';
 import '../shell/shell_layout_metrics.dart';
 import '../workouts/logic/recorded_work.dart';
+import 'fitness_activity_section.dart';
 import 'log_body_metric_sheet.dart';
 import 'progress_insights.dart';
+import 'self_report_section.dart';
+import 'transformation_workspace.dart';
 
 class ProgressScreen extends ConsumerStatefulWidget {
   const ProgressScreen({super.key});
@@ -33,6 +36,8 @@ class ProgressScreen extends ConsumerStatefulWidget {
 
 class _ProgressScreenState extends ConsumerState<ProgressScreen> {
   ProgressDateRange _range = ProgressDateRange.days30;
+  DateTime? _customFrom;
+  DateTime? _customTo;
 
   @override
   Widget build(BuildContext context) {
@@ -42,6 +47,7 @@ class _ProgressScreenState extends ConsumerState<ProgressScreen> {
     ref.watch(workoutSyncRefreshProvider);
     final profile = ref.watch(profileProvider);
     final photos = ref.watch(progressPhotosProvider);
+    final cycles = ref.watch(cycleProgressProvider);
     final now = DateTime.now();
 
     return CupertinoPageScaffold(
@@ -65,6 +71,7 @@ class _ProgressScreenState extends ConsumerState<ProgressScreen> {
                     ref.invalidate(bodyMetricsProvider);
                     ref.invalidate(workoutSessionHistoryProvider);
                     ref.invalidate(progressPhotosProvider);
+                    ref.invalidate(cycleProgressProvider);
                     ref.invalidate(profileProvider);
                   },
                 ),
@@ -78,6 +85,34 @@ class _ProgressScreenState extends ConsumerState<ProgressScreen> {
                         value: _range,
                         onChanged: (v) => setState(() => _range = v),
                       ),
+                      if (_range == ProgressDateRange.custom) ...[
+                        const SizedBox(height: AppSpacing.sm),
+                        _CustomRangeRow(
+                          from: _customFrom,
+                          to: _customTo,
+                          onFrom: (value) => setState(() => _customFrom = value),
+                          onTo: (value) => setState(() => _customTo = value),
+                        ),
+                      ],
+                      const SizedBox(height: AppSpacing.md),
+                      metrics.when(
+                        loading: () => const SkeletonBlock(height: 220),
+                        error: (e, _) => ErrorStateView(
+                          message: e.toString(),
+                          onRetry: () => ref.refresh(bodyMetricsProvider),
+                        ),
+                        data: (rows) => TransformationWorkspace(
+                          rows: rows,
+                          range: _range,
+                          now: now,
+                          report: cycles.asData?.value,
+                          profileHeightCm: profile.asData?.value.heightCm,
+                          customFrom: _customFrom,
+                          customTo: _customTo,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      const SelfReportSection(),
                       const SizedBox(height: AppSpacing.md),
                       _GoalAndEstimateCard(
                         profile: profile.asData?.value,
@@ -190,6 +225,10 @@ class _ProgressScreenState extends ConsumerState<ProgressScreen> {
                         ),
                       ),
                       const SizedBox(height: AppSpacing.lg),
+                      FitnessActivitySection(
+                        completedGymSessions: workoutHistory.asData?.value.sessions.length ?? 0,
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
                       attendance.when(
                         loading: () => const SkeletonBlock(height: 100),
                         error: (e, _) => ErrorStateView(
@@ -201,7 +240,7 @@ class _ProgressScreenState extends ConsumerState<ProgressScreen> {
                       const SizedBox(height: AppSpacing.xl),
                       SectionHeader(
                         title: 'Recorded weigh-ins',
-                        action: 'Log weight',
+                        action: 'Log measurements',
                         onActionTap: () => showLogBodyMetricSheet(context, ref),
                       ),
                       const SizedBox(height: AppSpacing.md),
@@ -219,6 +258,16 @@ class _ProgressScreenState extends ConsumerState<ProgressScreen> {
                         error: (_, __) => const SizedBox.shrink(),
                         data: (rows) => _BodyFatChart(rows: rows, range: _range, now: now),
                       ),
+                      const SizedBox(height: AppSpacing.lg),
+                      metrics.when(
+                        loading: () => const SizedBox.shrink(),
+                        error: (_, __) => const SizedBox.shrink(),
+                        data: (rows) => _MeasurementHistory(
+                          rows: rows,
+                          onCorrect: (row) => showLogBodyMetricSheet(context, ref, existing: row),
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.xl),
                       const SectionHeader(title: 'Recorded workouts'),
                       const SizedBox(height: AppSpacing.md),
                       workoutHistory.when(
@@ -298,25 +347,97 @@ class _RangeChips extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return CupertinoSlidingSegmentedControl<ProgressDateRange>(
-      groupValue: value,
-      onValueChanged: (v) {
-        if (v != null) onChanged(v);
-      },
-      children: const {
-        ProgressDateRange.days30: Padding(
-          padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          child: Text('30 days'),
+    const labels = {
+      ProgressDateRange.days30: '30 days',
+      ProgressDateRange.days60: '60 days',
+      ProgressDateRange.days90: '90 days',
+      ProgressDateRange.days180: '180 days',
+      ProgressDateRange.all: 'All',
+      ProgressDateRange.custom: 'Custom',
+    };
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final entry in labels.entries)
+          CupertinoButton(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            color: value == entry.key ? AppColors.accent.withValues(alpha: 0.2) : AppColors.resolveSurface(context),
+            onPressed: () => onChanged(entry.key),
+            child: Text(entry.value, style: AppType.caption.copyWith(color: AppColors.resolveText(context))),
+          ),
+      ],
+    );
+  }
+}
+
+class _CustomRangeRow extends StatelessWidget {
+  const _CustomRangeRow({
+    required this.from,
+    required this.to,
+    required this.onFrom,
+    required this.onTo,
+  });
+
+  final DateTime? from;
+  final DateTime? to;
+  final ValueChanged<DateTime> onFrom;
+  final ValueChanged<DateTime> onTo;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: CupertinoButton(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            color: AppColors.resolveSurface(context),
+            onPressed: () => _pick(context, from ?? DateTime.now(), onFrom),
+            child: Text(from == null ? 'From date' : from!.toLocal().toString().split(' ').first),
+          ),
         ),
-        ProgressDateRange.days90: Padding(
-          padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          child: Text('90 days'),
+        const SizedBox(width: 8),
+        Expanded(
+          child: CupertinoButton(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            color: AppColors.resolveSurface(context),
+            onPressed: () => _pick(context, to ?? DateTime.now(), onTo),
+            child: Text(to == null ? 'To date' : to!.toLocal().toString().split(' ').first),
+          ),
         ),
-        ProgressDateRange.all: Padding(
-          padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          child: Text('All'),
+      ],
+    );
+  }
+
+  Future<void> _pick(BuildContext context, DateTime initial, ValueChanged<DateTime> onPicked) async {
+    var selected = initial;
+    await showCupertinoModalPopup<void>(
+      context: context,
+      builder: (context) => Container(
+        height: 260,
+        color: AppColors.resolveSurface(context),
+        child: Column(
+          children: [
+            Align(
+              alignment: Alignment.centerRight,
+              child: CupertinoButton(
+                onPressed: () {
+                  onPicked(selected);
+                  Navigator.of(context).pop();
+                },
+                child: const Text('Done'),
+              ),
+            ),
+            Expanded(
+              child: CupertinoDatePicker(
+                mode: CupertinoDatePickerMode.date,
+                initialDateTime: initial,
+                onDateTimeChanged: (value) => selected = value,
+              ),
+            ),
+          ],
         ),
-      },
+      ),
     );
   }
 }
@@ -539,7 +660,7 @@ class _WeightChart extends StatelessWidget {
       return const GlassCard(
         child: EmptyState(
           title: 'No recorded weigh-ins',
-          message: 'Tap Log weight to record your first checkpoint. Assigned workout targets are not shown here.',
+          message: 'Tap Log measurements to record a weigh-in or full assessment. Assigned workout targets are not shown here.',
           icon: CupertinoIcons.gauge,
         ),
       );
@@ -947,6 +1068,47 @@ class _AttendanceGrid extends StatelessWidget {
               for (final day in summary.last30Days) _GridDot(day: day),
             ],
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MeasurementHistory extends StatelessWidget {
+  const _MeasurementHistory({required this.rows, required this.onCorrect});
+
+  final List<MeBodyMetricLog> rows;
+  final ValueChanged<MeBodyMetricLog> onCorrect;
+
+  @override
+  Widget build(BuildContext context) {
+    if (rows.isEmpty) return const SizedBox.shrink();
+    return GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Measurement history', style: AppType.callout.copyWith(color: AppColors.resolveText(context))),
+          const SizedBox(height: 8),
+          for (final row in rows.take(8))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${Fmt.date(row.loggedAt)} · ${row.weight == null ? 'No weight' : '${row.weight} kg'}'
+                      '${row.waistCm == null ? '' : ' · waist ${row.waistCm} cm'}',
+                      style: AppType.footnote.copyWith(color: AppColors.resolveTextSecondary(context)),
+                    ),
+                  ),
+                  CupertinoButton(
+                    padding: EdgeInsets.zero,
+                    onPressed: () => onCorrect(row),
+                    child: const Text('Correct'),
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
     );

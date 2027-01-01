@@ -121,7 +121,7 @@ export function WorkoutPlanWizardPage() {
         exercises: [],
       }
       const { data: plan } = await programsService.create(createPayload)
-      await programsService.saveStructure(plan.id, toStructurePayload(basic, weeks))
+      await programsService.saveStructure(plan.id, { ...toStructurePayload(basic, weeks), expectedVersion: plan.version })
       return plan
     },
     onSuccess: (plan) => {

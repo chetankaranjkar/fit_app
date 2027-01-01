@@ -149,6 +149,19 @@ public sealed class NotificationEventService : INotificationEventService
         }, ct);
     }
 
+    public async Task QueueTransformationReminderAsync(
+        int userId,
+        string templateCode,
+        IReadOnlyDictionary<string, string?> placeholders,
+        CancellationToken ct = default)
+    {
+        await QueueForUserAsync(
+            userId,
+            templateCode,
+            new Dictionary<string, string?>(placeholders, StringComparer.OrdinalIgnoreCase),
+            ct);
+    }
+
     private async Task QueueForUserAsync(
         int userId,
         string templateCode,

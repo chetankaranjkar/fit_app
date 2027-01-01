@@ -171,6 +171,7 @@ export interface SaveProgramStructureDto {
   workoutCategoryId?: number | null
   useDefaultWarmups?: boolean
   useDefaultStretches?: boolean
+  expectedVersion?: number
 }
 
 export interface CloneWorkoutPlanDto {

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using GymManagement.API.Attributes;
+using GymManagement.API.Extensions;
 using GymManagement.API.Services;
 using GymManagement.Core.Authorization;
 using GymManagement.Core.DTOs;
@@ -14,19 +15,24 @@ namespace GymManagement.API.Controllers
     [ApiController]
     [Route("api/[controller]")]
     [Authorize]
-    [HasPermission(PermissionCodes.TrainerAccess)]
     public class UserSchedulesController : ControllerBase
     {
         private readonly IUserScheduleService _userScheduleService;
+        private readonly IMemberWorkoutRestartService _restartService;
         private readonly ApplicationDbContext _db;
 
-        public UserSchedulesController(IUserScheduleService userScheduleService, ApplicationDbContext db)
+        public UserSchedulesController(
+            IUserScheduleService userScheduleService,
+            IMemberWorkoutRestartService restartService,
+            ApplicationDbContext db)
         {
             _userScheduleService = userScheduleService;
+            _restartService = restartService;
             _db = db;
         }
 
         [HttpGet]
+        [HasPermission(PermissionCodes.TrainerAccess)]
         public async Task<ActionResult<IEnumerable<UserScheduleDto>>> GetAllSchedules(CancellationToken cancellationToken)
         {
             var schedules = await _userScheduleService.GetAllSchedulesAsync();
@@ -45,6 +51,7 @@ namespace GymManagement.API.Controllers
         }
 
         [HttpGet("{id}")]
+        [HasPermission(PermissionCodes.TrainerAccess)]
         public async Task<ActionResult<UserScheduleDto>> GetSchedule(int id, CancellationToken cancellationToken)
         {
             var schedule = await _userScheduleService.GetScheduleByIdAsync(id);
@@ -56,6 +63,7 @@ namespace GymManagement.API.Controllers
         }
 
         [HttpGet("user/{userId}")]
+        [HasPermission(PermissionCodes.TrainerAccess)]
         public async Task<ActionResult<IEnumerable<UserScheduleDto>>> GetSchedulesByUser(int userId, CancellationToken cancellationToken)
         {
             if (!await UserDirectoryScope.CanAccessMemberAsync(HttpContext, _db, userId, cancellationToken))
@@ -65,6 +73,7 @@ namespace GymManagement.API.Controllers
         }
 
         [HttpPost]
+        [HasPermission(PermissionCodes.TrainerAccess)]
         public async Task<ActionResult<UserScheduleDto>> CreateSchedule(CreateUserScheduleDto createScheduleDto)
         {
             var schedule = await _userScheduleService.CreateScheduleAsync(createScheduleDto);
@@ -72,6 +81,7 @@ namespace GymManagement.API.Controllers
         }
 
         [HttpPost("assign-workout-plan")]
+        [HasPermission(PermissionCodes.TrainerAccess)]
         public async Task<ActionResult<UserScheduleDto>> AssignWorkoutPlan(AssignWorkoutPlanDto assignWorkoutPlanDto)
         {
             var schedule = await _userScheduleService.AssignWorkoutPlanAsync(assignWorkoutPlanDto);
@@ -79,6 +89,7 @@ namespace GymManagement.API.Controllers
         }
 
         [HttpPost("generate-default")]
+        [HasPermission(PermissionCodes.TrainerAccess)]
         public async Task<IActionResult> GenerateDefaultSchedule(GenerateDefaultScheduleDto generateScheduleDto)
         {
             var result = await _userScheduleService.GenerateDefaultScheduleAsync(generateScheduleDto);
@@ -88,6 +99,7 @@ namespace GymManagement.API.Controllers
         }
 
         [HttpPut("{id}")]
+        [HasPermission(PermissionCodes.TrainerAccess)]
         public async Task<IActionResult> UpdateSchedule(int id, CreateUserScheduleDto updateScheduleDto)
         {
             var result = await _userScheduleService.UpdateScheduleAsync(id, updateScheduleDto);
@@ -97,6 +109,7 @@ namespace GymManagement.API.Controllers
         }
 
         [HttpDelete("{id}")]
+        [HasPermission(PermissionCodes.TrainerAccess)]
         public async Task<IActionResult> DeleteSchedule(int id)
         {
             var result = await _userScheduleService.DeleteScheduleAsync(id);
@@ -104,6 +117,44 @@ namespace GymManagement.API.Controllers
                 return NotFound();
             return NoContent();
         }
+
+        [HttpGet("users/{userId:int}/plans/{planId:int}/cycle")]
+        public async Task<ActionResult<MemberWorkoutCycleStatusDto>> GetMemberWorkoutCycle(
+            int userId,
+            int planId,
+            [FromQuery] int utcOffsetMinutes = 0,
+            CancellationToken cancellationToken = default)
+        {
+            if (!IsAdministrator())
+                return Forbid();
+            var status = await _restartService.GetStatusAsync(userId, planId, utcOffsetMinutes, cancellationToken);
+            return Ok(status);
+        }
+
+        [HttpPost("users/{userId:int}/plans/{planId:int}/restart")]
+        public async Task<ActionResult<RestartMemberWorkoutResultDto>> RestartMemberWorkout(
+            int userId,
+            int planId,
+            [FromBody] RestartMemberWorkoutRequestDto request,
+            CancellationToken cancellationToken = default)
+        {
+            if (!IsAdministrator())
+                return Forbid();
+            var callerId = HttpContext.GetJwtProfileUserId();
+            if (!callerId.HasValue)
+                return Unauthorized();
+
+            var result = await _restartService.RestartAsync(
+                userId,
+                planId,
+                request ?? new RestartMemberWorkoutRequestDto(),
+                callerId.Value,
+                cancellationToken);
+            return Ok(result);
+        }
+
+        private bool IsAdministrator() =>
+            User.IsInRole(ApplicationRoleCodes.Admin);
     }
 }
 

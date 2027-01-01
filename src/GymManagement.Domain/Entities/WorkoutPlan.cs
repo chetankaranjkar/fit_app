@@ -18,6 +18,8 @@ namespace GymManagement.Domain.Entities
         public string? Goal { get; set; }
         /// <summary>Total programmed length in days (e.g. 30, 60, 90, 120).</summary>
         public int DurationDays { get; set; } = 30;
+        /// <summary>Optional comma-separated checkpoint days, for example 1,30,60,90. Empty uses the duration default.</summary>
+        public string? CheckpointDays { get; set; }
         /// <summary>Target training days per week (3–6).</summary>
         public int WorkoutsPerWeek { get; set; } = 3;
         public string? Thumbnail { get; set; }

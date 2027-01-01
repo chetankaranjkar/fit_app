@@ -1,3 +1,4 @@
+import '../features/progress/cycle_progress.dart';
 import '../core/api_client.dart';
 import '../core/api_exception.dart';
 import '../models/me_models.dart';
@@ -64,6 +65,15 @@ class MeService {
     return MeNotificationPreferences.fromJson(res.data ?? {});
   }
 
+  Future<CycleProgressReport> getWorkoutCycleProgress() async {
+    final offset = DateTime.now().timeZoneOffset.inMinutes;
+    final res = await ApiClient.instance.get<Map<String, dynamic>>(
+      '/me/workout-cycle-progress',
+      query: {'utcOffsetMinutes': offset},
+    );
+    return CycleProgressReport.fromJson(res.data ?? {});
+  }
+
   Future<List<MeWorkoutSessionSummary>> getWorkoutSessions({int take = 40}) async {
     final page = await getWorkoutHistoryPage(take: take);
     return page.sessions;
@@ -117,19 +127,37 @@ class MeService {
   }
 
   Future<MeBodyMetricLog> createBodyMetric({
-    required double weightKg,
+    double? weightKg,
     double? bodyFatPct,
     String? notes,
     DateTime? measurementDate,
+    String? measurementSource,
+    String? clientRequestId,
+    Map<String, dynamic>? fields,
   }) async {
     final res = await ApiClient.instance.post<Map<String, dynamic>>(
       '/me/body-metrics',
       body: {
-        'weightKg': weightKg,
+        if (weightKg != null) 'weightKg': weightKg,
         if (bodyFatPct != null) 'bodyFatPct': bodyFatPct,
         if (notes != null && notes.isNotEmpty) 'notes': notes,
         if (measurementDate != null) 'measurementDate': measurementDate.toUtc().toIso8601String(),
+        if (measurementSource != null) 'measurementSource': measurementSource,
+        if (clientRequestId != null) 'clientRequestId': clientRequestId,
+        if (fields?['deviceName'] != null) 'deviceName': fields!['deviceName'],
+        if (fields?['sourceRecordId'] != null) 'sourceRecordId': fields!['sourceRecordId'],
+        if (fields?['originalUnit'] != null) 'originalUnit': fields!['originalUnit'],
+        if (fields?['measurementType'] != null) 'measurementType': fields!['measurementType'],
+        ...?fields,
       },
+    );
+    return MeBodyMetricLog.fromJson(res.data ?? {});
+  }
+
+  Future<MeBodyMetricLog> updateBodyMetric(int id, Map<String, dynamic> fields) async {
+    final res = await ApiClient.instance.put<Map<String, dynamic>>(
+      '/me/body-metrics/$id',
+      body: fields,
     );
     return MeBodyMetricLog.fromJson(res.data ?? {});
   }
@@ -292,6 +320,11 @@ class MeService {
     double? weightKg,
     double? bodyFatPercent,
     DateTime? imageDate,
+    String? photoSetKey,
+    int? bodyMetricsLogId,
+    int? memberWorkoutCycleId,
+    int? memberWorkoutCheckpointId,
+    String? clientRequestId,
     void Function(int sent, int total)? onSendProgress,
   }) async {
     final fields = <String, dynamic>{
@@ -300,6 +333,11 @@ class MeService {
       if (weightKg != null) 'weightKg': weightKg.toString(),
       if (bodyFatPercent != null) 'bodyFatPercent': bodyFatPercent.toString(),
       if (imageDate != null) 'imageDate': imageDate.toUtc().toIso8601String(),
+      if (photoSetKey != null && photoSetKey.isNotEmpty) 'photoSetKey': photoSetKey,
+      if (bodyMetricsLogId != null) 'bodyMetricsLogId': bodyMetricsLogId.toString(),
+      if (memberWorkoutCycleId != null) 'memberWorkoutCycleId': memberWorkoutCycleId.toString(),
+      if (memberWorkoutCheckpointId != null) 'memberWorkoutCheckpointId': memberWorkoutCheckpointId.toString(),
+      if (clientRequestId != null && clientRequestId.isNotEmpty) 'clientRequestId': clientRequestId,
     };
     final res = await ApiClient.instance.postMultipart<Map<String, dynamic>>(
       '/me/progress-photos',
@@ -313,5 +351,52 @@ class MeService {
 
   Future<void> deleteProgressPhoto(int id) async {
     await ApiClient.instance.delete<void>('/me/progress-photos/$id');
+  }
+
+  Future<void> completeWorkoutCheckpoint(
+    int id, {
+    int? bodyMetricsLogId,
+    String? photoSetKey,
+    String? notes,
+  }) async {
+    await ApiClient.instance.post<Map<String, dynamic>>(
+      '/me/workout-checkpoints/$id/complete',
+      body: {
+        if (bodyMetricsLogId != null) 'bodyMetricsLogId': bodyMetricsLogId,
+        if (photoSetKey != null) 'photoSetKey': photoSetKey,
+        if (notes != null) 'notes': notes,
+      },
+    );
+  }
+
+  Future<void> saveSelfReport({
+    int? energyLevel,
+    int? sleepQuality,
+    int? muscleSoreness,
+    int? workoutDifficulty,
+    int? recovery,
+    String? personalNotes,
+    required String clientRequestId,
+  }) async {
+    await ApiClient.instance.post<Map<String, dynamic>>(
+      '/me/self-reports',
+      body: {
+        if (energyLevel != null) 'energyLevel': energyLevel,
+        if (sleepQuality != null) 'sleepQuality': sleepQuality,
+        if (muscleSoreness != null) 'muscleSoreness': muscleSoreness,
+        if (workoutDifficulty != null) 'workoutDifficulty': workoutDifficulty,
+        if (recovery != null) 'recovery': recovery,
+        if (personalNotes != null) 'personalNotes': personalNotes,
+        'clientRequestId': clientRequestId,
+        'utcOffsetMinutes': DateTime.now().timeZoneOffset.inMinutes,
+      },
+    );
+  }
+
+  Future<void> skipWorkoutCheckpoint(int id, {String? reason}) async {
+    await ApiClient.instance.post<Map<String, dynamic>>(
+      '/me/workout-checkpoints/$id/skip',
+      body: {if (reason != null) 'reason': reason},
+    );
   }
 }

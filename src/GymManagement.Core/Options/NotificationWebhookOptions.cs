@@ -40,6 +40,9 @@ namespace GymManagement.Core.Options
         /// <summary>When true, creates daily workout-day in-app notifications (and push when enabled).</summary>
         public bool EnableWorkoutDayReminders { get; set; } = true;
 
+        /// <summary>When true, creates transformation assessment and checkpoint reminders.</summary>
+        public bool EnableTransformationReminders { get; set; } = true;
+
         /// <summary>True when at least one outbound webhook URL is configured.</summary>
         public bool HasOutboundWebhook =>
             !string.IsNullOrWhiteSpace(EmailWebhookUrl) || !string.IsNullOrWhiteSpace(WhatsAppWebhookUrl);

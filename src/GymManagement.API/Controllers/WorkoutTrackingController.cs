@@ -2,6 +2,7 @@ using GymManagement.API.Attributes;
 using GymManagement.API.Middleware;
 using GymManagement.API.Services;
 using GymManagement.Core.Authorization;
+using GymManagement.Core.DTOs;
 using GymManagement.Core.DTOs.WorkoutTracking;
 using GymManagement.Core.Exceptions;
 using GymManagement.Core.Services;
@@ -20,10 +21,17 @@ namespace GymManagement.API.Controllers;
 public sealed class WorkoutTrackingController : ControllerBase
 {
     private readonly IWorkoutTrackingService _tracking;
+    private readonly IMemberCycleProgressService _cycleProgress;
+    private readonly IMemberWorkoutCheckpointService _checkpoints;
 
-    public WorkoutTrackingController(IWorkoutTrackingService tracking)
+    public WorkoutTrackingController(
+        IWorkoutTrackingService tracking,
+        IMemberCycleProgressService cycleProgress,
+        IMemberWorkoutCheckpointService checkpoints)
     {
         _tracking = tracking;
+        _cycleProgress = cycleProgress;
+        _checkpoints = checkpoints;
     }
 
     [HttpPost("start")]
@@ -263,6 +271,64 @@ public sealed class WorkoutTrackingController : ControllerBase
         }
         catch (NotFoundException ex) { return NotFound(new { message = ex.Message }); }
         catch (UnauthorizedAccessException) { return Forbid(); }
+    }
+
+    /// <summary>
+    /// Compares recorded attendance, workouts, exercises, and measurements across workout cycles.
+    /// Access matches workout history: the member, UsersAccess, or an active coach assignment.
+    /// </summary>
+    [HttpGet("users/{userId:int}/cycle-progress")]
+    [ProducesResponseType(typeof(MemberCycleProgressReportDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<MemberCycleProgressReportDto>> CycleProgress(
+        int userId,
+        [FromQuery] int utcOffsetMinutes = 0,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            return Ok(await _cycleProgress.GetForUserAsync(
+                userId,
+                utcOffsetMinutes,
+                ResolveUserId(),
+                UserDirectoryScope.HasUsersAccess(HttpContext),
+                ct));
+        }
+        catch (NotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (UnauthorizedAccessException) { return Forbid(); }
+    }
+
+    [HttpPost("users/{userId:int}/checkpoints/{id:int}/complete")]
+    public async Task<ActionResult<MemberWorkoutCheckpointDto>> CompleteCheckpoint(
+        int userId,
+        int id,
+        [FromBody] CompleteMemberCheckpointDto dto,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            await _cycleProgress.GetForUserAsync(userId, 0, ResolveUserId(), UserDirectoryScope.HasUsersAccess(HttpContext), ct);
+            return Ok(await _checkpoints.CompleteAsync(userId, id, dto ?? new CompleteMemberCheckpointDto(), ct));
+        }
+        catch (NotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (UnauthorizedAccessException) { return Forbid(); }
+        catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
+    }
+
+    [HttpPost("users/{userId:int}/checkpoints/{id:int}/skip")]
+    public async Task<ActionResult<MemberWorkoutCheckpointDto>> SkipCheckpoint(
+        int userId,
+        int id,
+        [FromBody] SkipMemberCheckpointDto dto,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            await _cycleProgress.GetForUserAsync(userId, 0, ResolveUserId(), UserDirectoryScope.HasUsersAccess(HttpContext), ct);
+            return Ok(await _checkpoints.SkipAsync(userId, id, dto ?? new SkipMemberCheckpointDto(), ct));
+        }
+        catch (NotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (UnauthorizedAccessException) { return Forbid(); }
+        catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
     }
 
     [HttpGet("admin/monitoring")]

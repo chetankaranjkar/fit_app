@@ -14,8 +14,11 @@ import { authService } from '../../services/auth.service'
 import { membershipPaymentsService } from '../../services/membershipPayments.service'
 import { RenewalQueuePanel } from '../../components/dashboard/RenewalQueuePanel'
 import { DailyWorkListPanel } from '../../components/dashboard/DailyWorkListPanel'
+import { MemberInactivityPanel } from '../../components/dashboard/MemberInactivityPanel'
 import { hasAnyDailyWorkAccess } from '../../lib/dailyWorkList'
+import { canViewMemberInactivity } from '../../features/auth/navPermissions'
 import { OutboundRemindersOpsPanel } from '../../components/dashboard/OutboundRemindersOpsPanel'
+import { TransformationAnalyticsPanel } from '../../components/dashboard/TransformationAnalyticsPanel'
 import './adminDashboard.css'
 
 export function AdminDashboardPage() {
@@ -88,6 +91,8 @@ export function AdminDashboardPage() {
         </dl>
         {isError && <p role="alert" className="text-sm text-rose-400">Could not load the overview. <button type="button" onClick={() => void refetch()} className="underline">Retry</button></p>}
         {hasAnyDailyWorkAccess() && <DailyWorkListPanel role="admin" title="Needs attention" appearance="flat" />}
+        {canViewMemberInactivity() && <MemberInactivityPanel appearance="flat" />}
+        {canReports && <TransformationAnalyticsPanel />}
 
         {canReports && <section className="grid gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(220px,1fr)]">
           <GlassPanel appearance="flat" title="Business trends" subtitle={`${monthLabel} · month to date`} action={

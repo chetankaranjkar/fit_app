@@ -8,8 +8,10 @@ public sealed class WorkoutPlanEngine : IWorkoutPlanEngine
     {
         var startLocal = programStartDate.AddMinutes(utcOffsetMinutes).Date;
         var asOfLocal = asOfUtc.AddMinutes(utcOffsetMinutes).Date;
+        // A future anchor is not day 1 yet. Callers that pass a start after as-of must not show week 1 early.
+        if (asOfLocal < startLocal)
+            return 0;
         var elapsed = (asOfLocal - startLocal).Days + 1;
-        if (elapsed < 1) elapsed = 1;
         var cap = plan.DurationDays > 0 ? plan.DurationDays : 30;
         return Math.Min(cap, elapsed);
     }
@@ -33,6 +35,17 @@ public sealed class WorkoutPlanEngine : IWorkoutPlanEngine
         var plan = context.Plan;
         var mode = WorkoutPlanTemplateModes.Normalize(plan.TemplateMode);
         var programDay = CalculateProgramDay(plan, context.ProgramStartDate, context.AsOfUtc, context.UtcOffsetMinutes);
+        if (programDay < 1)
+        {
+            return new ResolvedWorkoutDay
+            {
+                CurrentProgramDay = 0,
+                CurrentProgramWeek = 0,
+                ResolvedTemplateWeekNumber = 0,
+                TemplateMode = mode,
+            };
+        }
+
         var programWeek = CalculateProgramWeek(programDay);
         var templateWeekNumber = ResolveTemplateWeekNumber(plan, programWeek);
 

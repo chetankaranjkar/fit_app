@@ -12,6 +12,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/app_typography.dart';
 import '../../widgets/glass_card.dart';
+import '../../widgets/athletic_artwork.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/skeleton_shimmer.dart';
 import '../../widgets/press_scale.dart';
@@ -78,9 +79,9 @@ class HomeTodayActions extends ConsumerWidget {
         const _OfflineHint(),
         const SizedBox(height: AppSpacing.md),
       ],
-      _CheckInCard(action: resolveHomeCheckInAction(offline: offline)),
+      const TodayWorkoutCard(homePresentation: true),
       const SizedBox(height: AppSpacing.md),
-      const TodayWorkoutCard(),
+      _CheckInCard(action: resolveHomeCheckInAction(offline: offline)),
       const SizedBox(height: AppSpacing.md),
       _MembershipIssueCard(
         action: resolveHomeMembershipAction(
@@ -132,6 +133,7 @@ class _CheckInCard extends StatelessWidget {
       AppButton(
         key: const Key('home-scan-cta'),
         label: action.title,
+        style: AppButtonStyle.secondary,
         icon: CupertinoIcons.qrcode_viewfinder,
         onTap: action.enabled ? () => context.push(kHomeScannerRoute) : null,
       ),
@@ -147,7 +149,8 @@ class _CheckInCard extends StatelessWidget {
 
 /// One primary workout action, preserving scheduled/rest/offline/completed states.
 class TodayWorkoutCard extends ConsumerStatefulWidget {
-  const TodayWorkoutCard({super.key});
+  const TodayWorkoutCard({super.key, this.homePresentation = false});
+  final bool homePresentation;
   @override
   ConsumerState<TodayWorkoutCard> createState() => _TodayWorkoutCardState();
 }
@@ -194,44 +197,106 @@ class _TodayWorkoutCardState extends ConsumerState<TodayWorkoutCard> {
       HomeWorkoutKind.resume => 'Resume workout',
       _ => action.cta,
     };
-    return GlassCard(
-        key: const Key('home-workout-cta'),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-                action.kind == HomeWorkoutKind.start
-                    ? 'Today’s workout'
-                    : action.title,
-                style: AppType.footnote.copyWith(color: AppColors.accent)),
-            const SizedBox(height: AppSpacing.sm),
-            if (action.plan != null)
-              Text(action.plan!.planName,
-                  style: AppType.title3
-                      .copyWith(color: AppColors.resolveText(context))),
-            const SizedBox(height: AppSpacing.sm),
-            Text(action.detail,
-                style: AppType.subhead
-                    .copyWith(color: AppColors.resolveTextSecondary(context))),
-            if (action.canLaunch && label != null) ...[
-              const SizedBox(height: AppSpacing.lg),
-              AppButton(
-                  label: label,
-                  isLoading: _opening,
-                  icon: action.kind == HomeWorkoutKind.completed
-                      ? CupertinoIcons.checkmark_circle
-                      : CupertinoIcons.play_fill,
-                  onTap: () => _open(action)),
-            ] else if (action.plan != null) ...[
-              const SizedBox(height: AppSpacing.sm),
-              CupertinoButton(
-                  padding: EdgeInsets.zero,
-                  onPressed: () => context.push('/workouts/${action.plan!.id}',
-                      extra: action.plan),
-                  child: const Text('View assigned plan')),
-            ],
-          ],
-        ));
+    final home = widget.homePresentation;
+    final ink = home ? AppColors.resolveText(context) : const Color(0xFF171A17);
+    final muted = home
+        ? AppColors.resolveTextSecondary(context)
+        : const Color(0xFF53584F);
+    return Container(
+      key: const Key('home-workout-cta'),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color:
+            home ? AppColors.resolveSurface(context) : const Color(0xFFECEEE4),
+        border: home
+            ? Border.all(color: AppColors.resolveBorder(context), width: .7)
+            : null,
+        borderRadius: BorderRadius.circular(28),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (!home)
+          Stack(children: [
+            const Positioned(
+                right: -16,
+                top: -24,
+                bottom: -30,
+                width: 165,
+                child: AthleticArtwork(color: Color(0x55BD4A15))),
+            Padding(
+                padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('THE DAILY PRACTICE',
+                          style: AppType.caption.copyWith(
+                              color: muted,
+                              letterSpacing: 1.5,
+                              fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 20),
+                      Text(
+                          switch (action.kind) {
+                            HomeWorkoutKind.completed => 'DONE.',
+                            HomeWorkoutKind.restDay => 'RESET.',
+                            HomeWorkoutKind.start ||
+                            HomeWorkoutKind.resume =>
+                              'TRAIN.',
+                            _ => 'YOUR MOVE.',
+                          },
+                          style: AppType.largeTitle.copyWith(
+                              fontSize: 46,
+                              letterSpacing: -2,
+                              fontWeight: FontWeight.w800,
+                              color: ink)),
+                    ])),
+          ]),
+        Padding(
+            padding: EdgeInsets.fromLTRB(24, home ? 22 : 12, 24, 24),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                      action.kind == HomeWorkoutKind.start
+                          ? 'Today’s workout'
+                          : action.title,
+                      style: AppType.caption.copyWith(
+                          color:
+                              home ? AppColors.accent : const Color(0xFF9A3B10),
+                          fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 8),
+                  if (action.plan != null)
+                    Text(action.plan!.planName,
+                        style: AppType.title2.copyWith(
+                            color: ink,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -.6)),
+                  const SizedBox(height: 8),
+                  Text(action.detail,
+                      style: AppType.subhead.copyWith(color: muted)),
+                  if (action.canLaunch && label != null) ...[
+                    const SizedBox(height: 24),
+                    AppButton(
+                        label: label,
+                        style: home
+                            ? AppButtonStyle.primary
+                            : AppButtonStyle.contrast,
+                        isLoading: _opening,
+                        icon: action.kind == HomeWorkoutKind.completed
+                            ? CupertinoIcons.checkmark_circle
+                            : CupertinoIcons.arrow_up_right,
+                        onTap: () => _open(action)),
+                  ] else if (action.plan != null) ...[
+                    const SizedBox(height: 12),
+                    CupertinoButton(
+                        padding: EdgeInsets.zero,
+                        onPressed: () => context.push(
+                            '/workouts/${action.plan!.id}',
+                            extra: action.plan),
+                        child: Text('View assigned plan',
+                            style: AppType.callout.copyWith(color: ink))),
+                  ],
+                ])),
+      ]),
+    );
   }
 }
 
@@ -261,7 +326,7 @@ class _MembershipIssueCard extends StatelessWidget {
           ? 'Membership active'
           : action.title,
       detail: detail,
-      cta: action.cta,
+      cta: action.kind == HomeMembershipKind.current ? null : action.cta,
       enabled: true,
       highlighted: action.emphasize,
       warn: action.emphasize,
@@ -297,6 +362,7 @@ class _PrimaryActionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final accent = warn ? AppColors.orange : AppColors.accent;
     final child = GlassCard(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       tint: warn ? accent.withValues(alpha: 0.06) : null,
       child: Opacity(
         opacity: enabled ? 1 : 0.55,
@@ -308,16 +374,12 @@ class _PrimaryActionCard extends StatelessWidget {
               height: 44,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                gradient:
-                    highlighted && enabled ? AppColors.primaryGradient : null,
-                color: highlighted && enabled
-                    ? null
-                    : accent.withValues(alpha: 0.18),
+                color: accent.withValues(alpha: 0.08),
                 borderRadius: BorderRadius.circular(AppRadius.md),
               ),
               child: Icon(
                 icon,
-                color: highlighted && enabled ? CupertinoColors.white : accent,
+                color: accent,
                 size: 22,
               ),
             ),

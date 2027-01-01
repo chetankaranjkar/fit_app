@@ -32,6 +32,8 @@ namespace GymManagement.Domain.Entities
         public bool ReceiveEmailNotifications { get; set; }
         /// <summary>Opt-in. When true, member receives SMS/WhatsApp webhook notifications.</summary>
         public bool ReceiveSmsNotifications { get; set; }
+        /// <summary>Last client-reported UTC offset in minutes. Used for reminder local dates.</summary>
+        public int? PreferredUtcOffsetMinutes { get; set; }
         public string? QrCode { get; set; }
         public string? MembershipStatus { get; set; }
         public int? OrganizationId { get; set; }

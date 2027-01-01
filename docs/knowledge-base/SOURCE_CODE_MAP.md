@@ -24,6 +24,13 @@ Quick pointers to implementation files referenced in the knowledge base. Paths a
 | Staff employee codes | `src/GymManagement.Infrastructure/Services/StaffEmployeeCodeGenerator.cs` |
 | Trainer Today API | `src/GymManagement.Infrastructure/Services/TrainerTodayService.cs`, `src/GymManagement.Core/Scheduling/TrainerDayRules.cs` |
 | Razorpay | `src/GymManagement.Infrastructure/Services/RazorpayOnlinePaymentService.cs`, `src/GymManagement.Core/Validation/RazorpayPaymentRules.cs` |
+| Progress photos | `MeMediaController`, `ProgressPhotoMediaController`, `ProgressPhotoStorage`, `MemberSensitiveAccessService`, `UserBodyImageService`, `ProgressPhotoWorkspace.tsx`, Flutter `transformation_tracker_screen.dart` |
+| Workout checkpoints | `MemberWorkoutCheckpointService`, `MemberWorkoutCheckpointRules`, `MemberWorkoutCheckpoints` |
+| Trainer assessments and reports | `TrainerMemberAssessmentService`, `TransformationReportService`, `TransformationReminderService`, `TransformationAnalyticsService` |
+| Body metrics | `BodyMetricsController`, `BodyMetricsService`, `BodyMetricsEntryRules`, `BodyMetricsImportRules`, `BodyMeasurementForm`, `MeController` `/api/me/body-metrics` |
+| Health Connect | Flutter `phone_health_source.dart`, `phone_health_screen.dart`, `health_measurement_import.dart`, `WorkoutBandCard` |
+| Transformation workspace | `TransformationWorkspace.tsx`, `ProgressPhotoWorkspace.tsx`, `BodySilhouetteMap.tsx`, `transformationAnalytics.ts`, Flutter `transformation_workspace.dart` |
+| Program structure save | `WorkoutPlanService.SaveProgramStructureAsync`, `WeekScheduleTab.tsx` |
 
 ---
 

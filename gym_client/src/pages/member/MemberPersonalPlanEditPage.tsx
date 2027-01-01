@@ -97,7 +97,7 @@ export function MemberPersonalPlanEditPage() {
             weeks={weeks}
             onWeeksChange={setWeeks}
             onSave={(payload) => {
-              saveMutation.mutate(payload)
+              saveMutation.mutate({ ...payload, expectedVersion: plan?.version })
               return Promise.resolve()
             }}
             isSaving={saveMutation.isPending}

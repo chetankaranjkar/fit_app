@@ -1,7 +1,9 @@
 using GymManagement.Core.DTOs;
+using GymManagement.Core.Exceptions;
 using GymManagement.Core.Interfaces;
 using GymManagement.Core.Mobility;
 using GymManagement.Core.Services;
+using GymManagement.Core.Workouts;
 using GymManagement.Domain.Entities;
 using GymManagement.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
@@ -144,6 +146,7 @@ namespace GymManagement.Infrastructure.Services
                 IsPublic = createWorkoutPlanDto.IsPublic,
                 Goal = createWorkoutPlanDto.Goal,
                 DurationDays = createWorkoutPlanDto.DurationDays,
+                CheckpointDays = string.IsNullOrWhiteSpace(createWorkoutPlanDto.CheckpointDays) ? null : createWorkoutPlanDto.CheckpointDays.Trim(),
                 WorkoutsPerWeek = createWorkoutPlanDto.WorkoutsPerWeek,
                 Thumbnail = createWorkoutPlanDto.Thumbnail,
                 EstimatedCaloriesBurn = createWorkoutPlanDto.EstimatedCaloriesBurn,
@@ -215,6 +218,8 @@ namespace GymManagement.Infrastructure.Services
             workoutPlan.IsPublic = updateWorkoutPlanDto.IsPublic;
             workoutPlan.Goal = updateWorkoutPlanDto.Goal;
             workoutPlan.DurationDays = updateWorkoutPlanDto.DurationDays;
+            if (updateWorkoutPlanDto.CheckpointDays != null)
+                workoutPlan.CheckpointDays = string.IsNullOrWhiteSpace(updateWorkoutPlanDto.CheckpointDays) ? null : updateWorkoutPlanDto.CheckpointDays.Trim();
             workoutPlan.WorkoutsPerWeek = updateWorkoutPlanDto.WorkoutsPerWeek;
             workoutPlan.Thumbnail = updateWorkoutPlanDto.Thumbnail;
             workoutPlan.EstimatedCaloriesBurn = updateWorkoutPlanDto.EstimatedCaloriesBurn;
@@ -362,6 +367,10 @@ namespace GymManagement.Infrastructure.Services
             var plan = await _unitOfWork.WorkoutPlans.GetByIdAsync(id);
             if (plan == null) return null;
 
+            WorkoutProgramStructureRules.ValidateShape(dto);
+            if (dto.ExpectedVersion is int expected && expected != plan.Version)
+                throw new ConflictException("This program was updated by someone else. Reload it and save again.");
+
             ApplyTemplateFieldsFromDto(plan, dto);
             var mode = WorkoutPlanTemplateModes.Normalize(plan.TemplateMode);
             var maxWeeks = mode switch
@@ -373,112 +382,125 @@ namespace GymManagement.Infrastructure.Services
             if (dto.Weeks.Count > maxWeeks)
                 throw new InvalidOperationException($"Template mode {mode} allows at most {maxWeeks} week(s).");
 
+            var existingDays = await LoadExistingDayCollectionsAsync(id, ct);
+            var resolvedWeeks = ResolveOmittedDayCollections(dto, existingDays);
+            await ValidateReferencedCatalogIdsAsync(resolvedWeeks, ct);
+
             var isPersonal = string.Equals(plan.PlanType, WorkoutPlanTypes.Personal, StringComparison.OrdinalIgnoreCase);
             var oldExerciseRows = isPersonal
                 ? await LoadStructureExerciseRowsAsync(id)
                 : null;
 
-            var dayMobilityWarmups = await _db.WorkoutPlanWarmups
-                .Where(pw => pw.WorkoutPlanId == id && pw.WorkoutPlanDayId != null)
-                .ToListAsync(ct);
-            _db.WorkoutPlanWarmups.RemoveRange(dayMobilityWarmups);
-            var dayMobilityStretches = await _db.WorkoutPlanStretches
-                .Where(ps => ps.WorkoutPlanId == id && ps.WorkoutPlanDayId != null)
-                .ToListAsync(ct);
-            _db.WorkoutPlanStretches.RemoveRange(dayMobilityStretches);
-
-            // Structure rows must be physically removed: soft-delete leaves (WorkoutPlanId, WeekNumber)
-            // rows that block re-insert under IX_WorkoutPlanWeeks_WorkoutPlanId_WeekNumber.
-            await RemoveProgramStructureRowsAsync(id, ct);
-
-            foreach (var weekDto in dto.Weeks.OrderBy(w => w.WeekNumber))
+            var strategy = _db.Database.CreateExecutionStrategy();
+            await strategy.ExecuteAsync(async () =>
             {
-                var week = new WorkoutPlanWeek
+                await using var tx = await _db.Database.BeginTransactionAsync(ct);
+                try
                 {
-                    WorkoutPlanId = id,
-                    WeekNumber = weekDto.WeekNumber,
-                    Name = weekDto.Name
-                };
-                await _unitOfWork.WorkoutPlanWeeks.AddAsync(week);
-                await _unitOfWork.SaveChangesAsync();
+                    var tracked = await _db.WorkoutPlans.FirstAsync(p => p.Id == id, ct);
+                    if (dto.ExpectedVersion is int retryExpected && retryExpected != tracked.Version)
+                        throw new ConflictException("This program was updated by someone else. Reload it and save again.");
+                    ApplyTemplateFieldsFromDto(tracked, dto);
+                    plan = tracked;
 
-                foreach (var dayDto in weekDto.Days.OrderBy(d => d.OrderIndex))
-                {
-                    var day = new WorkoutPlanDay
+                    await RemoveProgramStructureRowsAsync(id, ct);
+
+                    foreach (var weekDto in resolvedWeeks.OrderBy(w => w.WeekNumber))
                     {
-                        WorkoutPlanId = id,
-                        WorkoutPlanWeekId = week.Id,
-                        DayNumber = dayDto.DayNumber,
-                        Name = dayDto.Name,
-                        IsRestDay = dayDto.IsRestDay,
-                        OrderIndex = dayDto.OrderIndex,
-                        FocusArea = dayDto.FocusArea,
-                        DurationMinutes = dayDto.DurationMinutes,
-                        Notes = dayDto.Notes
-                    };
-                    await _unitOfWork.WorkoutPlanDays.AddAsync(day);
-                    await _unitOfWork.SaveChangesAsync();
-
-                    if (!dayDto.IsRestDay)
-                    {
-                        foreach (var ex in dayDto.Exercises.OrderBy(x => x.Order))
+                        var week = new WorkoutPlanWeek
                         {
-                            await _unitOfWork.WorkoutPlanExercises.AddAsync(new WorkoutPlanExercise
+                            WorkoutPlanId = id,
+                            WeekNumber = weekDto.WeekNumber,
+                            Name = weekDto.Name
+                        };
+                        await _unitOfWork.WorkoutPlanWeeks.AddAsync(week);
+                        await _unitOfWork.SaveChangesAsync();
+
+                        foreach (var dayDto in weekDto.Days.OrderBy(d => d.OrderIndex))
+                        {
+                            var day = new WorkoutPlanDay
                             {
                                 WorkoutPlanId = id,
-                                WorkoutPlanDayId = day.Id,
-                                ExerciseId = ex.ExerciseId,
-                                Sets = ex.Sets,
-                                Reps = ex.Reps,
-                                RestBetweenSets = ex.RestBetweenSets,
-                                Order = ex.Order,
-                                Weight = ex.Weight,
-                                Tempo = ex.Tempo,
-                                Intensity = ex.Intensity,
-                                Notes = ex.Notes
-                            });
-                        }
+                                WorkoutPlanWeekId = week.Id,
+                                DayNumber = dayDto.DayNumber,
+                                Name = dayDto.Name,
+                                IsRestDay = dayDto.IsRestDay,
+                                OrderIndex = dayDto.OrderIndex,
+                                FocusArea = dayDto.FocusArea,
+                                DurationMinutes = dayDto.DurationMinutes,
+                                Notes = dayDto.Notes
+                            };
+                            await _unitOfWork.WorkoutPlanDays.AddAsync(day);
+                            await _unitOfWork.SaveChangesAsync();
 
-                        foreach (var wu in dayDto.Warmups.OrderBy(x => x.DisplayOrder))
-                        {
-                            await _db.WorkoutPlanWarmups.AddAsync(new WorkoutPlanWarmup
+                            if (!dayDto.IsRestDay)
                             {
-                                WorkoutPlanId = id,
-                                WorkoutPlanDayId = day.Id,
-                                WarmupId = wu.WarmupId,
-                                DisplayOrder = wu.DisplayOrder,
-                            }, ct);
-                        }
+                                foreach (var ex in (dayDto.Exercises ?? new List<ProgramExerciseWriteDto>()).OrderBy(x => x.Order))
+                                {
+                                    await _unitOfWork.WorkoutPlanExercises.AddAsync(new WorkoutPlanExercise
+                                    {
+                                        WorkoutPlanId = id,
+                                        WorkoutPlanDayId = day.Id,
+                                        ExerciseId = ex.ExerciseId,
+                                        Sets = ex.Sets,
+                                        Reps = ex.Reps,
+                                        RestBetweenSets = ex.RestBetweenSets,
+                                        Order = ex.Order,
+                                        Weight = ex.Weight,
+                                        Tempo = ex.Tempo,
+                                        Intensity = ex.Intensity,
+                                        Notes = ex.Notes
+                                    });
+                                }
 
-                        foreach (var st in dayDto.Stretches.OrderBy(x => x.DisplayOrder))
-                        {
-                            await _db.WorkoutPlanStretches.AddAsync(new WorkoutPlanStretch
-                            {
-                                WorkoutPlanId = id,
-                                WorkoutPlanDayId = day.Id,
-                                StretchId = st.StretchId,
-                                DisplayOrder = st.DisplayOrder,
-                            }, ct);
+                                foreach (var wu in (dayDto.Warmups ?? new List<PlanWarmupWriteDto>()).OrderBy(x => x.DisplayOrder))
+                                {
+                                    await _db.WorkoutPlanWarmups.AddAsync(new WorkoutPlanWarmup
+                                    {
+                                        WorkoutPlanId = id,
+                                        WorkoutPlanDayId = day.Id,
+                                        WarmupId = wu.WarmupId,
+                                        DisplayOrder = wu.DisplayOrder,
+                                    }, ct);
+                                }
+
+                                foreach (var st in (dayDto.Stretches ?? new List<PlanStretchWriteDto>()).OrderBy(x => x.DisplayOrder))
+                                {
+                                    await _db.WorkoutPlanStretches.AddAsync(new WorkoutPlanStretch
+                                    {
+                                        WorkoutPlanId = id,
+                                        WorkoutPlanDayId = day.Id,
+                                        StretchId = st.StretchId,
+                                        DisplayOrder = st.DisplayOrder,
+                                    }, ct);
+                                }
+                            }
                         }
                     }
+
+                    plan.Version += 1;
+                    plan.UpdatedDate = DateTime.UtcNow;
+                    _unitOfWork.WorkoutPlans.Update(plan);
+
+                    await _db.WorkoutPlanVersions.AddAsync(new WorkoutPlanVersion
+                    {
+                        WorkoutPlanId = id,
+                        VersionNumber = plan.Version,
+                        SnapshotJson = JsonSerializer.Serialize(dto),
+                        ChangeSummary = "Program structure saved",
+                        CreatedByUserId = performedByUserId,
+                        CreatedByUserName = performedByUserName,
+                    }, ct);
+
+                    await _unitOfWork.SaveChangesAsync();
+                    await tx.CommitAsync(ct);
                 }
-            }
-
-            plan.Version += 1;
-            plan.UpdatedDate = DateTime.UtcNow;
-            _unitOfWork.WorkoutPlans.Update(plan);
-
-            await _db.WorkoutPlanVersions.AddAsync(new WorkoutPlanVersion
-            {
-                WorkoutPlanId = id,
-                VersionNumber = plan.Version,
-                SnapshotJson = JsonSerializer.Serialize(dto),
-                ChangeSummary = "Program structure saved",
-                CreatedByUserId = performedByUserId,
-                CreatedByUserName = performedByUserName,
-            }, ct);
-
-            await _unitOfWork.SaveChangesAsync();
+                catch
+                {
+                    await tx.RollbackAsync(ct);
+                    throw;
+                }
+            });
 
             if (_workoutPlanAudit != null && performedByUserId is > 0 && !isPersonal)
             {
@@ -510,9 +532,20 @@ namespace GymManagement.Infrastructure.Services
 
         private async Task RemoveProgramStructureRowsAsync(int planId, CancellationToken ct)
         {
+            // Day mobility rows must go before days: both FKs use DeleteBehavior.NoAction.
+            await _db.WorkoutPlanWarmups
+                .IgnoreQueryFilters()
+                .Where(w => w.WorkoutPlanId == planId && w.WorkoutPlanDayId != null)
+                .ExecuteDeleteAsync(ct);
+
+            await _db.WorkoutPlanStretches
+                .IgnoreQueryFilters()
+                .Where(s => s.WorkoutPlanId == planId && s.WorkoutPlanDayId != null)
+                .ExecuteDeleteAsync(ct);
+
             await _db.WorkoutPlanExercises
                 .IgnoreQueryFilters()
-                .Where(e => e.WorkoutPlanId == planId)
+                .Where(e => e.WorkoutPlanId == planId && e.WorkoutPlanDayId != null)
                 .ExecuteDeleteAsync(ct);
 
             await _db.WorkoutPlanDays
@@ -524,6 +557,124 @@ namespace GymManagement.Infrastructure.Services
                 .IgnoreQueryFilters()
                 .Where(w => w.WorkoutPlanId == planId)
                 .ExecuteDeleteAsync(ct);
+        }
+
+        private sealed record ExistingDayCollections(
+            int WeekNumber,
+            int DayNumber,
+            List<ProgramExerciseWriteDto> Exercises,
+            List<PlanWarmupWriteDto> Warmups,
+            List<PlanStretchWriteDto> Stretches);
+
+        private async Task<List<ExistingDayCollections>> LoadExistingDayCollectionsAsync(int planId, CancellationToken ct)
+        {
+            var weeks = await _db.WorkoutPlanWeeks.AsNoTracking()
+                .Where(w => w.WorkoutPlanId == planId)
+                .Select(w => new { w.Id, w.WeekNumber })
+                .ToListAsync(ct);
+            var weekById = weeks.ToDictionary(w => w.Id, w => w.WeekNumber);
+            var days = await _db.WorkoutPlanDays.AsNoTracking()
+                .Where(d => d.WorkoutPlanId == planId)
+                .ToListAsync(ct);
+            var exercises = await _db.WorkoutPlanExercises.AsNoTracking()
+                .Where(e => e.WorkoutPlanId == planId && e.WorkoutPlanDayId != null)
+                .ToListAsync(ct);
+            var warmups = await _db.WorkoutPlanWarmups.AsNoTracking()
+                .Where(w => w.WorkoutPlanId == planId && w.WorkoutPlanDayId != null)
+                .ToListAsync(ct);
+            var stretches = await _db.WorkoutPlanStretches.AsNoTracking()
+                .Where(s => s.WorkoutPlanId == planId && s.WorkoutPlanDayId != null)
+                .ToListAsync(ct);
+
+            return days
+                .Where(d => d.WorkoutPlanWeekId is int weekId && weekById.ContainsKey(weekId))
+                .Select(d => new ExistingDayCollections(
+                    weekById[d.WorkoutPlanWeekId!.Value],
+                    d.DayNumber,
+                    exercises.Where(e => e.WorkoutPlanDayId == d.Id).OrderBy(e => e.Order).Select(e => new ProgramExerciseWriteDto
+                    {
+                        ExerciseId = e.ExerciseId,
+                        Sets = e.Sets,
+                        Reps = e.Reps,
+                        RestBetweenSets = e.RestBetweenSets,
+                        Order = e.Order,
+                        Weight = e.Weight,
+                        Tempo = e.Tempo,
+                        Intensity = e.Intensity,
+                        Notes = e.Notes
+                    }).ToList(),
+                    warmups.Where(w => w.WorkoutPlanDayId == d.Id).OrderBy(w => w.DisplayOrder).Select(w => new PlanWarmupWriteDto
+                    {
+                        WarmupId = w.WarmupId,
+                        DisplayOrder = w.DisplayOrder
+                    }).ToList(),
+                    stretches.Where(s => s.WorkoutPlanDayId == d.Id).OrderBy(s => s.DisplayOrder).Select(s => new PlanStretchWriteDto
+                    {
+                        StretchId = s.StretchId,
+                        DisplayOrder = s.DisplayOrder
+                    }).ToList()))
+                .ToList();
+        }
+
+        private static List<ProgramWeekWriteDto> ResolveOmittedDayCollections(
+            SaveProgramStructureDto dto,
+            IReadOnlyList<ExistingDayCollections> existing)
+        {
+            return dto.Weeks.Select(week => new ProgramWeekWriteDto
+            {
+                WeekNumber = week.WeekNumber,
+                Name = week.Name,
+                Days = week.Days.Select(day =>
+                {
+                    var prior = existing.FirstOrDefault(e => e.WeekNumber == week.WeekNumber && e.DayNumber == day.DayNumber);
+                    return new ProgramDayWriteDto
+                    {
+                        DayNumber = day.DayNumber,
+                        Name = day.Name,
+                        FocusArea = day.FocusArea,
+                        DurationMinutes = day.DurationMinutes,
+                        Notes = day.Notes,
+                        IsRestDay = day.IsRestDay,
+                        OrderIndex = day.OrderIndex,
+                        Exercises = day.IsRestDay
+                            ? day.Exercises ?? new List<ProgramExerciseWriteDto>()
+                            : WorkoutProgramStructureRules.ResolveCollection(day.Exercises, prior?.Exercises ?? new List<ProgramExerciseWriteDto>()).ToList(),
+                        Warmups = day.IsRestDay
+                            ? day.Warmups ?? new List<PlanWarmupWriteDto>()
+                            : WorkoutProgramStructureRules.ResolveCollection(day.Warmups, prior?.Warmups ?? new List<PlanWarmupWriteDto>()).ToList(),
+                        Stretches = day.IsRestDay
+                            ? day.Stretches ?? new List<PlanStretchWriteDto>()
+                            : WorkoutProgramStructureRules.ResolveCollection(day.Stretches, prior?.Stretches ?? new List<PlanStretchWriteDto>()).ToList(),
+                    };
+                }).ToList()
+            }).ToList();
+        }
+
+        private async Task ValidateReferencedCatalogIdsAsync(IReadOnlyList<ProgramWeekWriteDto> weeks, CancellationToken ct)
+        {
+            var exerciseIds = weeks.SelectMany(w => w.Days).SelectMany(d => d.Exercises ?? []).Select(e => e.ExerciseId).Distinct().ToList();
+            if (exerciseIds.Count > 0)
+            {
+                var found = await _db.Exercises.AsNoTracking().Where(e => exerciseIds.Contains(e.Id)).Select(e => e.Id).ToListAsync(ct);
+                if (found.Count != exerciseIds.Count)
+                    throw new InvalidOperationException("One or more exercises in the schedule do not exist.");
+            }
+
+            var warmupIds = weeks.SelectMany(w => w.Days).SelectMany(d => d.Warmups ?? []).Select(w => w.WarmupId).Distinct().ToList();
+            if (warmupIds.Count > 0)
+            {
+                var found = await _db.Warmups.AsNoTracking().Where(w => warmupIds.Contains(w.Id)).Select(w => w.Id).ToListAsync(ct);
+                if (found.Count != warmupIds.Count)
+                    throw new InvalidOperationException("One or more warmups in the schedule do not exist.");
+            }
+
+            var stretchIds = weeks.SelectMany(w => w.Days).SelectMany(d => d.Stretches ?? []).Select(s => s.StretchId).Distinct().ToList();
+            if (stretchIds.Count > 0)
+            {
+                var found = await _db.Stretches.AsNoTracking().Where(s => stretchIds.Contains(s.Id)).Select(s => s.Id).ToListAsync(ct);
+                if (found.Count != stretchIds.Count)
+                    throw new InvalidOperationException("One or more stretches in the schedule do not exist.");
+            }
         }
 
         private sealed record StructureExerciseRow(int ExerciseId, int? WorkoutPlanDayId, int? Sets, int? Reps, int Order);
@@ -1183,6 +1334,7 @@ namespace GymManagement.Infrastructure.Services
                 IsActive = workoutPlan.IsActive,
                 Goal = goal,
                 DurationDays = workoutPlan.DurationDays,
+                CheckpointDays = workoutPlan.CheckpointDays,
                 WorkoutsPerWeek = workoutPlan.WorkoutsPerWeek,
                 Thumbnail = workoutPlan.Thumbnail,
                 EstimatedCaloriesBurn = workoutPlan.EstimatedCaloriesBurn,

@@ -14,6 +14,7 @@ import '../../theme/app_typography.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/app_icon_button.dart';
 import '../../widgets/glass_card.dart';
+import '../../widgets/athletic_artwork.dart';
 import '../../widgets/press_scale.dart';
 import '../../widgets/section_header.dart';
 import '../../widgets/skeleton_shimmer.dart';
@@ -44,11 +45,29 @@ class HomeScreen extends ConsumerWidget {
               physics: const BouncingScrollPhysics(
                   parent: AlwaysScrollableScrollPhysics()),
               slivers: [
-                const CupertinoSliverNavigationBar(
-                  largeTitle: Text('Today'),
-                  border: null,
-                  trailing: SyncStatusChip(),
-                ),
+                SliverToBoxAdapter(
+                    child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+                  child: Row(children: [
+                    const Icon(CupertinoIcons.flame_fill,
+                        size: 22, color: AppColors.accent),
+                    const SizedBox(width: 8),
+                    Expanded(
+                        child: Text('TIGER FITNESS',
+                            style: AppType.caption.copyWith(
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 2,
+                                color: AppColors.resolveText(context)))),
+                    const SyncStatusChip(compact: true),
+                    const SizedBox(width: 8),
+                    AppIconButton(
+                        icon: CupertinoIcons.person_crop_circle,
+                        semanticLabel: 'Open profile',
+                        onPressed: () => context.go('/profile'),
+                        color: AppColors.resolveText(context),
+                        size: 26),
+                  ]),
+                )),
                 CupertinoSliverRefreshControl(
                   onRefresh: () async {
                     await MeService.instance.flushPendingWorkoutSessions();
@@ -83,7 +102,8 @@ class HomeScreen extends ConsumerWidget {
                     ),
                     sliver: SliverList(
                       delegate: SliverChildListDelegate([
-                        _Greeting(profile: data.profile),
+                        _HomePerformanceHero(
+                            profile: data.profile, summary: data.attendance),
                         const SizedBox(height: AppSpacing.lg),
                         HomeTodayActions(dashboard: data),
                         const SizedBox(height: AppSpacing.lg),
@@ -94,7 +114,7 @@ class HomeScreen extends ConsumerWidget {
                         ),
                         const SizedBox(height: AppSpacing.md),
                         _AttendanceStrip(summary: data.attendance),
-                        const SizedBox(height: AppSpacing.xl),
+                        const SizedBox(height: 32),
                         SectionHeader(
                           title: 'Schedule',
                           action: 'Workouts',
@@ -244,57 +264,84 @@ class _NotificationsLink extends StatelessWidget {
   }
 }
 
-class _Greeting extends StatelessWidget {
-  const _Greeting({required this.profile});
+class _HomePerformanceHero extends StatelessWidget {
+  const _HomePerformanceHero({required this.profile, required this.summary});
   final MeProfile profile;
-
+  final MeAttendanceSummary summary;
+  static const _ink = Color(0xFF24170F);
   @override
   Widget build(BuildContext context) {
-    final greeting = Fmt.greeting(DateTime.now());
-    final firstName = profile.firstName.isEmpty ? 'there' : profile.firstName;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '$greeting, $firstName',
-                style: AppType.title2
-                    .copyWith(color: AppColors.resolveText(context)),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                Fmt.weekdayWithDate(DateTime.now()),
-                style: AppType.footnote.copyWith(
-                  color: AppColors.resolveTextSecondary(context),
-                ),
-              ),
-            ],
-          ),
-        ),
-        // Member initials
-        Container(
-          width: 46,
-          height: 46,
-          decoration: BoxDecoration(
-            color: AppColors.accent.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(AppRadius.lg),
-          ),
-          child: Center(
-            child: Text(
-              profile.initials,
-              style: AppType.headline.copyWith(
-                color: AppColors.accent,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ),
-      ],
+    final name = profile.firstName.isEmpty ? 'there' : profile.firstName;
+    return Container(
+      key: const Key('home-performance-hero'),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+          color: const Color(0xFFFF743D),
+          borderRadius: BorderRadius.circular(28)),
+      child: Stack(children: [
+        const Positioned(
+            right: -100,
+            top: 0,
+            bottom: 0,
+            width: 300,
+            child: AthleticArtwork(color: Color(0x4524170F))),
+        Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('${Fmt.greeting(DateTime.now())}, $name.',
+                      style: AppType.subhead
+                          .copyWith(color: _ink, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 18),
+                  Text('OWN\nTODAY.',
+                      style: AppType.largeTitle.copyWith(
+                          color: _ink,
+                          fontSize: 68,
+                          fontWeight: FontWeight.w800,
+                          height: .88,
+                          letterSpacing: -3.8)),
+                  const SizedBox(height: 18),
+                  Text(Fmt.weekdayWithDate(DateTime.now()),
+                      style: AppType.caption.copyWith(color: _ink)),
+                  const SizedBox(height: 20),
+                  Container(height: 1, color: const Color(0x4024170F)),
+                  const SizedBox(height: 16),
+                  Wrap(spacing: 32, runSpacing: 12, children: [
+                    _HeroVisitMetric(
+                        value: summary.totalThisWeek,
+                        label: 'VISITS THIS WEEK'),
+                    _HeroVisitMetric(
+                        value: summary.totalThisMonth, label: 'THIS MONTH'),
+                  ]),
+                ])),
+      ]),
     );
   }
+}
+
+class _HeroVisitMetric extends StatelessWidget {
+  const _HeroVisitMetric({required this.value, required this.label});
+  final int value;
+  final String label;
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('$value'.padLeft(2, '0'),
+              style: AppType.title1.copyWith(
+                  color: _HomePerformanceHero._ink,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -1)),
+          const SizedBox(height: 4),
+          Text(label,
+              style: AppType.caption.copyWith(
+                  color: _HomePerformanceHero._ink,
+                  fontSize: 10,
+                  letterSpacing: 1,
+                  fontWeight: FontWeight.w600)),
+        ],
+      );
 }
 
 class _AttendanceStrip extends StatelessWidget {
@@ -308,10 +355,13 @@ class _AttendanceStrip extends StatelessWidget {
         : summary.last30Days;
 
     return GlassCard(
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (final day in last7) _DayDot(day: day),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [for (final day in last7) _DayDot(day: day)],
+          ),
         ],
       ),
     );
@@ -346,20 +396,12 @@ class _DayDot extends StatelessWidget {
           height: 30,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            gradient: day.visited ? AppColors.primaryGradient : null,
-            color: day.visited ? null : baseColor.withValues(alpha: 0.5),
+            color: day.visited
+                ? AppColors.accent
+                : baseColor.withValues(alpha: 0.5),
             borderRadius: BorderRadius.circular(10),
             border:
                 isToday ? Border.all(color: AppColors.accent, width: 2) : null,
-            boxShadow: day.visited
-                ? [
-                    BoxShadow(
-                      color: AppColors.accent.withValues(alpha: 0.4),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ]
-                : null,
           ),
           child: day.visited
               ? const Icon(CupertinoIcons.check_mark,
@@ -395,18 +437,11 @@ class _ScheduleTile extends StatelessWidget {
               height: 46,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                gradient: AppColors.primaryGradient,
+                color: AppColors.resolveSurfaceAlt(context),
                 borderRadius: BorderRadius.circular(AppRadius.md),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.accent.withValues(alpha: 0.4),
-                    blurRadius: 10,
-                    offset: const Offset(0, 3),
-                  ),
-                ],
               ),
               child: const Icon(CupertinoIcons.flame_fill,
-                  color: CupertinoColors.white, size: 20),
+                  color: AppColors.accent, size: 20),
             ),
             const SizedBox(width: AppSpacing.md),
             Expanded(

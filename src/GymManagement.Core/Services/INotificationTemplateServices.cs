@@ -99,4 +99,5 @@ public interface INotificationEventService
     Task QueueWorkoutAssignedAsync(int userId, int workoutPlanId, CancellationToken ct = default);
     Task QueueTrainerAssignedAsync(int userId, int trainerId, CancellationToken ct = default);
     Task QueueInvoiceGeneratedAsync(int userId, string? recipientEmail, string invoiceNumber, decimal amount, string? attachmentPath, CancellationToken ct = default);
+    Task QueueTransformationReminderAsync(int userId, string templateCode, IReadOnlyDictionary<string, string?> placeholders, CancellationToken ct = default);
 }

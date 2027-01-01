@@ -51,7 +51,8 @@ public sealed class WorkoutTrackingService : IWorkoutTrackingService
             .FirstOrDefaultAsync(p => p.Id == dto.WorkoutPlanId && !p.IsDeleted && p.IsActive, ct)
             ?? throw new NotFoundException("Workout plan not found.");
 
-        var lineEntities = await LoadPlanExercisesForTodayAsync(dto.WorkoutPlanId.Value, userId, dto.UtcOffsetMinutes, ct);
+        var todayPlan = await LoadPlanExercisesForTodayAsync(dto.WorkoutPlanId.Value, userId, dto.UtcOffsetMinutes, ct);
+        var lineEntities = todayPlan.Exercises;
         if (lineEntities.Count == 0)
             throw new InvalidOperationException("No exercises scheduled for today on this plan.");
 
@@ -71,6 +72,7 @@ public sealed class WorkoutTrackingService : IWorkoutTrackingService
             UserId = userId,
             MemberId = member.Id,
             WorkoutPlanId = dto.WorkoutPlanId,
+            MemberWorkoutCycleId = todayPlan.MemberWorkoutCycleId,
             SessionDate = now,
             WorkoutDate = localToday,
             SessionStartUtc = now,
@@ -901,29 +903,35 @@ public sealed class WorkoutTrackingService : IWorkoutTrackingService
                 : null,
         };
 
-    private async Task<List<WorkoutPlanExercise>> LoadPlanExercisesForTodayAsync(
+    private async Task<TodayPlanStart> LoadPlanExercisesForTodayAsync(
         int planId, int userId, int? utcOffsetMinutes, CancellationToken ct)
     {
         var offset = utcOffsetMinutes ?? 0;
-        var (resolved, _, _) = await _scheduleResolver.ResolveForUserAsync(
+        var schedule = await _scheduleResolver.ResolveForUserAsync(
             planId, userId, DateTime.UtcNow, offset, ct);
-        if (resolved.IsRestDay) return new List<WorkoutPlanExercise>();
+        var resolved = schedule.Resolved;
+        if (resolved.IsRestDay || resolved.CurrentProgramDay < 1)
+            return new TodayPlanStart(new List<WorkoutPlanExercise>(), schedule.MemberWorkoutCycleId);
 
         if (resolved.Exercises.Count > 0)
         {
-            return await _db.WorkoutPlanExercises.AsNoTracking()
+            var matched = await _db.WorkoutPlanExercises.AsNoTracking()
                 .Where(e => resolved.Exercises.Select(x => x.Id).Contains(e.Id))
                 .Include(e => e.Exercise)
                 .OrderBy(e => e.Order)
                 .ToListAsync(ct);
+            return new TodayPlanStart(matched, schedule.MemberWorkoutCycleId);
         }
 
-        return await _db.WorkoutPlanExercises.AsNoTracking()
+        var legacy = await _db.WorkoutPlanExercises.AsNoTracking()
             .Where(e => e.WorkoutPlanId == planId && !e.IsDeleted)
             .Include(e => e.Exercise)
             .OrderBy(e => e.Order)
             .ToListAsync(ct);
+        return new TodayPlanStart(legacy, schedule.MemberWorkoutCycleId);
     }
+
+    private sealed record TodayPlanStart(List<WorkoutPlanExercise> Exercises, int? MemberWorkoutCycleId);
 
     private async Task<(Member member, int userId)> ResolveMemberAsync(int memberOrUserId, CancellationToken ct)
     {

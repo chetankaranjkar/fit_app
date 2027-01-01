@@ -17,6 +17,11 @@ public static class NotificationTemplateCodes
     public const string Attendance = "Attendance";
     public const string PtSessionBooked = "PTSessionBooked";
     public const string DietAssignmentAssigned = "DietAssignmentAssigned";
+    public const string InitialAssessmentReminder = "InitialAssessmentReminder";
+    public const string UpcomingCheckpointReminder = "UpcomingCheckpointReminder";
+    public const string OverdueCheckpointReminder = "OverdueCheckpointReminder";
+    public const string TrainerReviewReminder = "TrainerReviewReminder";
+    public const string ProgramCompletionReminder = "ProgramCompletionReminder";
 
     /// <summary>Legacy webhook event type → template code.</summary>
     public static string FromWebhookEventType(string eventType, int? daysRemaining = null) =>
